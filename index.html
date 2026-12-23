@@ -83,6 +83,10 @@ footer small{color:#ddd;margin:0;text-transform:none;letter-spacing:0;font-size:
  main{grid-template-columns:minmax(0,2.15fr) minmax(0,1fr)}
  #news{grid-template-rows:minmax(0,1fr) 13.2rem;padding:.8rem;gap:.8rem}
 }
+#games{display:flex;flex-direction:column}#games>.game{flex:none}
+.janela{flex:1;min-height:0;overflow:hidden}
+.trilho .game:last-child{border-bottom:1px solid var(--nuvem)}
+@keyframes rolar{to{transform:translateY(-50%)}}
 </style>
 <header><div><div class="eyebrow">Santos FC</div><h1>Central de Informações</h1></div><div class="rel"><div id="clock" class="n"></div><div id="date"></div></div></header>
 <main><article id="news" class="card"><div id="vid"><div id="yt"></div><span id="vtag">Vídeo oficial · Santos FC</span></div><div id="img"><div id="fundo"></div><img id="foto" alt=""><span id="quem"></span></div><div id="txt"><h2 id="title">Carregando notícias…</h2><p id="summary"></p><small><span id="meta"></span> <a id="link" target="_blank" rel="noopener">Ler matéria original</a></small></div></article>
@@ -120,26 +124,35 @@ function ajusta(){const t=$('txt'),h=$('title'),p=$('summary');let s=1,k=p.textC
   while(sobra()&&s>.5){s-=.04;set()}}
 function barra(seg){const b=$('bar');b.style.animation='none';void b.offsetWidth;b.style.animation=seg?`prog ${seg}s linear`:'none';if(!seg)b.style.width=0}
 function vazio(){$('title').textContent='Nenhuma notícia dos últimos 3 dias disponível';for(const k of ['summary','meta','ticker'])$(k).textContent='';$('link').removeAttribute('href');mostrarFoto(null)}
+const VISTAS=new Set();let ultimaNoticia='',duracao=15;
 async function exibirNoticia(){
   const list=(data.noticias?.data||[]).filter(fresh);
   if(!list.length){if(data.noticias)vazio();return false}
-  const n=list[i%list.length];i++;
+  const chave=x=>x.link||x.title;
+  let n=list.find(x=>!VISTAS.has(chave(x)));
+  if(!n){VISTAS.clear();n=list.find(x=>chave(x)!==ultimaNoticia)||list[0]}
+  VISTAS.add(chave(n));ultimaNoticia=chave(n);
   const f=await Promise.race([prepararFoto(n),esp(25000).then(()=>null)]);
-  const prox=list[i%list.length];prepararFoto(prox).catch(()=>{});
+  const prox=list.find(x=>!VISTAS.has(chave(x)))||list[0];prepararFoto(prox).catch(()=>{});
   $('img').style.opacity=0;$('txt').style.opacity=0;await esp(500);
   $('title').textContent=n.title;$('summary').textContent=frase(n.summary);
   $('meta').textContent=`${n.source}, ${hm(n.date)}.`;
   $('link').href=/^https?:/.test(n.link)?n.link:'#';
   mostrarFoto(f);$('ticker').textContent='A seguir: '+prox.title;
-  ajusta();$('img').style.opacity=1;$('txt').style.opacity=1;barra(VID.tempoNoticia);
+  ajusta();$('img').style.opacity=1;$('txt').style.opacity=1;// tempo de leitura conforme o tamanho do texto (15s a 30s)
+  duracao=Math.min(30,Math.max(VID.tempoNoticia,Math.ceil(($('title').textContent+' '+$('summary').textContent).split(/\s+/).length/3)+4));
+  barra(duracao);
   return true;
 }
+let sigJogos='';addEventListener('resize',()=>{sigJogos='';panels()});
 function panels(){
-  const g=data.jogos?.data, box=$('games'); box.textContent='';
-  const vistos=new Set(),next=(g||[]).filter(x=>!isNaN(new Date(x.date))&&x.rival&&new Date(x.date)>Date.now()).sort((a,b)=>new Date(a.date)-new Date(b.date)).filter(x=>{const k=x.date.slice(0,10)+norm(x.rival);return !vistos.has(k)&&vistos.add(k)}).slice(0,8);
+  const g=data.jogos?.data, box=$('games');
+  const vistos=new Set(),next=(g||[]).filter(x=>!isNaN(new Date(x.date))&&x.rival&&new Date(x.date)>Date.now()).sort((a,b)=>new Date(a.date)-new Date(b.date)).filter(x=>{const k=x.date.slice(0,10)+norm(x.rival);return !vistos.has(k)&&vistos.add(k)}).slice(0,12);
+  const sig=JSON.stringify([!!g,next]);
+  if(sig!==sigJogos){sigJogos=sig;box.textContent='';
   if(!next.length)box.textContent=g?'Nenhum jogo confirmado na fonte no momento.':'Aguardando dados dos jogos…';
-  for(const x of next){
-    const row=el('div','',box);row.className='game'+(x===next[0]?' prox':'');
+  const linha=(x,pai)=>{
+    const row=el('div','',pai);row.className='game'+(x===next[0]?' prox':'');
     const L=el('div','',row);L.className='logos';
     const c=new Image();c.src=CREST;c.className='crest';c.alt='Santos';L.append(c,logo(x));
     const t=el('div','',row);if(x===next[0])el('div','Próximo jogo',t).className='rot';
@@ -148,8 +161,18 @@ function panels(){
     cp.append(' · '+fmt(x.date,{weekday:'short',day:'2-digit',month:'2-digit'})+(x.confirmed?', '+fmt(x.date,{hour:'2-digit',minute:'2-digit'}):', horário a confirmar'));
     el('b',x.home?`Santos x ${x.rival}`:`${x.rival} x Santos`,t);
     el('div',`${x.venue} (${x.home?'mandante':'visitante'})`,t);
-  }
-  while(box.scrollHeight>box.clientHeight+1&&box.children.length>1)box.lastElementChild.remove();
+  };
+  if(next.length){
+    linha(next[0],box);
+    const janela=el('div','',box);janela.className='janela';
+    const trilho=el('div','',janela);trilho.className='trilho';
+    const bloco=()=>{const d=el('div','',trilho);for(const x of next.slice(1))linha(x,d);return d};
+    const altura=bloco().offsetHeight;
+    // só rola se não couber; a 2ª cópia faz a volta sem salto
+    if(altura>janela.clientHeight+1&&janela.clientHeight>0){
+      bloco();const rem=parseFloat(getComputedStyle(document.documentElement).fontSize);
+      trilho.style.animation=`rolar ${altura/(rem*.9)}s linear 4s infinite`}
+  }}
   const w=data.clima?.data;
   if(w){
     const c=w.code, sky=c===0?'Céu limpo':c<=2?'Parcialmente nublado':c===3?'Nublado':c<=48?'Neblina':c<=57?'Garoa':c<=67?'Chuva':c<=77?'Neve':c<=82?'Pancadas de chuva':c>=95?'Trovoadas':'Instável';
@@ -311,7 +334,7 @@ async function weather(){
   if(d)save('clima',{temp:d.current.temperature_2m,feels:d.current.apparent_temperature,code:d.current.weather_code,max:d.daily.temperature_2m_max[0],min:d.daily.temperature_2m_min[0],rain:d.daily.precipitation_probability_max[0]});
 }
 // ===== VÍDEOS OFICIAIS (configurável) =====
-const VID={tempoNoticia:12,cadaNoticias:3,maxSeg:600,maxDias:120,buscaMin:30,
+const VID={ativo:true,tempoNoticia:15,cadaNoticias:3,maxSeg:1800,maxDias:120,buscaMin:30,
   canais:[{id:'UC0uRT_armQXqds_rjTjqJ0g',nome:'Santos TV'}]}; // acrescente outros canais oficiais aqui
 const VBAD=new Map(),TOCADOS=new Set();let PL=null,YTOK=false,ultimoVid='',bloqueio=0,falhas=0;const PV={};
 window.onYouTubeIframeAPIReady=()=>{PL=new YT.Player('yt',{playerVars:{autoplay:1,mute:1,controls:0,rel:0,playsinline:1,modestbranding:1,disablekb:1,iv_load_policy:3,fs:0},events:{
@@ -327,15 +350,21 @@ function proximoVideo(){
 function tocarVideo(v){return new Promise(async res=>{
   if(!YTOK||!PL){res(false);return}
   if(!await disponivel(v.id)){VBAD.set(v.id,Date.now()+6*36e5);res(false);return}
-  let feito=false,wd,lim;
-  const fim=(ok,ruim)=>{if(feito)return;feito=true;clearTimeout(wd);clearTimeout(lim);PV.fim=null;PV.ini=null;
+  let feito=false,wd;
+  const fim=(ok,ruim)=>{if(feito)return;feito=true;clearTimeout(wd);PV.fim=null;PV.ini=null;
     if(ruim===1)VBAD.set(v.id,Date.now()+6*36e5);
     if(ruim===2){VBAD.set(v.id,Date.now()+3*36e5);if(++falhas>=2)bloqueio=Date.now()+30*6e4}
     if(ok)falhas=0;TOCADOS.add(v.id);ultimoVid=v.id;
     $('vid').classList.remove('on');setTimeout(()=>{try{PL.stopVideo()}catch{}},700);res(ok)};
   PV.fim=fim;
-  PV.ini=()=>{clearTimeout(wd);const d=PL.getDuration()||0;if(d>VID.maxSeg){fim(false,1);return}lim=setTimeout(()=>fim(true),((d||VID.maxSeg)+10)*1000)};
-  wd=setTimeout(()=>fim(false,2),10000);
+  // até 60s para começar; depois só corta se ficar 60s sem avançar
+  let comecou=false,pos=-1,parado=Date.now();
+  PV.ini=()=>{comecou=true;parado=Date.now();if((PL.getDuration()||0)>VID.maxSeg)fim(false,1)};
+  const vigia=()=>{let t=pos;try{t=PL.getCurrentTime()||0}catch{}
+    if(t!==pos){pos=t;if(comecou)parado=Date.now()}
+    if(Date.now()-parado>=60000){fim(false,2);return}
+    wd=setTimeout(vigia,2000)};
+  wd=setTimeout(vigia,2000);
   $('vid').classList.add('on');barra(0);
   try{PL.loadVideoById(v.id);PL.mute()}catch{fim(false,1)}
 })}
@@ -353,10 +382,10 @@ let contN=0;
 async function ciclo(){
   let tocou=false,ok=false;
   try{
-    if(contN>=VID.cadaNoticias&&Date.now()>bloqueio){const v=proximoVideo();contN=0;if(v)tocou=await tocarVideo(v)}
+    if(VID.ativo&&contN>=VID.cadaNoticias&&Date.now()>bloqueio){const v=proximoVideo();contN=0;if(v)tocou=await tocarVideo(v)}
     if(!tocou){ok=await exibirNoticia();if(ok)contN++}
   }catch(e){console.error(e)}
-  setTimeout(ciclo,tocou?500:ok?VID.tempoNoticia*1000:3000);
+  setTimeout(ciclo,tocou?500:ok?duracao*1000:3000);
 }
 let started=false,ultima=0;
 async function run(job){
