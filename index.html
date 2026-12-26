@@ -9,7 +9,7 @@ body{min-height:100vh;background:var(--nuvem);color:var(--preto);font:400 1rem/1
 h1,h2,h3,.n{font-weight:700;line-height:1.12;letter-spacing:-.03em}
 .eyebrow{font-size:.85rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--grafite)}
 header{display:flex;justify-content:space-between;align-items:flex-end;gap:1rem}
-header h1{font-size:2rem}
+header h1{font-size:2rem;text-transform:uppercase}
 .rel{text-align:right}
 .rel .n{font-size:1.7rem;font-weight:600}#date{font-size:.9rem;color:var(--grafite)}#date::first-letter{text-transform:uppercase}
 main{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1.25fr);gap:1rem;min-height:0}
@@ -76,7 +76,7 @@ footer small{color:#ddd;margin:0;text-transform:none;letter-spacing:0;font-size:
 .game.prox{background:#f1f2f4;border-radius:10px;padding:.8rem;border:0;margin:.35rem 0 .2rem}
 .game.prox .crest,.game.prox .logo{width:4.6rem;height:4.6rem}.game.prox b{font-size:1.7rem}
 .rot{font-size:.8rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#555}
-#weather .n{font-size:4.2rem;grid-row:span 3}.sky{font-size:1.2rem;font-weight:600;color:#000}.sec{font-size:.85rem}
+#weather .n{font-size:4.2rem;grid-row:span 3}.sky{font-size:1.2rem;font-weight:600;color:#000;display:flex;align-items:center;gap:.45rem}.weather-icon{font-size:1.65em;line-height:1;display:inline-flex;align-items:center;justify-content:center;min-width:1.35em}.sec{font-size:.85rem}
 @media (min-width:900px){
  html{font-size:min(1.0417vw,1.852vh)}
  body{height:100vh;overflow:hidden;padding:2.6vh 2.6vw;gap:1.2vh}
@@ -88,7 +88,7 @@ footer small{color:#ddd;margin:0;text-transform:none;letter-spacing:0;font-size:
 .trilho .game:last-child{border-bottom:1px solid var(--nuvem)}
 @keyframes rolar{to{transform:translateY(-50%)}}
 </style>
-<header><div><div class="eyebrow">Santos FC</div><h1>Central de Informações</h1></div><div class="rel"><div id="clock" class="n"></div><div id="date"></div></div></header>
+<header><div><div class="eyebrow">Santos Futebol Clube</div><h1>Central de Informações</h1></div><div class="rel"><div id="clock" class="n"></div><div id="date"></div></div></header>
 <main><article id="news" class="card"><div id="vid"><div id="yt"></div><span id="vtag">Vídeo oficial · Santos FC</span></div><div id="img"><div id="fundo"></div><img id="foto" alt=""><span id="quem"></span></div><div id="txt"><h2 id="title">Carregando notícias…</h2><p id="summary"></p><small><span id="meta"></span> <a id="link" target="_blank" rel="noopener">Ler matéria original</a></small></div></article>
 <aside><div class="card"><h3>Próximos jogos</h3><div id="games"></div></div><div class="card"><h3>Tempo em Santos</h3><div id="weather">Aguardando previsão…</div></div></aside></main>
 <footer><div id="ticker"></div><small id="status"></small></footer>
@@ -177,8 +177,13 @@ function panels(){
   if(w){
     const c=w.code, sky=c===0?'Céu limpo':c<=2?'Parcialmente nublado':c===3?'Nublado':c<=48?'Neblina':c<=57?'Garoa':c<=67?'Chuva':c<=77?'Neve':c<=82?'Pancadas de chuva':c>=95?'Trovoadas':'Instável';
     const r=Math.round, b=$('weather');b.textContent='';
+    const icon=c===0?'☀️':c<=2?'🌤️':c===3?'☁️':c<=48?'🌫️':c<=57?'🌦️':c<=67?'🌧️':c<=77?'❄️':c<=82?'🌦️':c>=95?'⛈️':'🌥️';
     el('div',r(w.temp)+'°C',b).className='n';
-    el('div',sky,b).className='sky';
+    const skyLine=el('div','',b);skyLine.className='sky';
+    el('span',sky,skyLine);
+    const ic=el('span',icon,skyLine);ic.className='weather-icon';
+    // neblina em cinza escuro, visível no fundo branco
+    if(c>3&&c<=48)ic.innerHTML='<svg viewBox="0 0 32 32" width="1em" height="1em" aria-hidden="true"><path d="M4 8h20M8 14h21M3 20h21M9 26h17" fill="none" stroke="#4a5560" stroke-width="3" stroke-linecap="round"/></svg>';
     el('div',`Sensação ${r(w.feels)}°C · Mín. ${r(w.min)}° · Máx. ${r(w.max)}°`,b);
     el('div',`Chance de chuva: ${w.rain}%`,b).className='sec';
   }
