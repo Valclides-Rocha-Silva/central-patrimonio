@@ -140,6 +140,7 @@ img.weather-icon{width:2.7rem;height:2.7rem;margin:-.3rem 0}
 .balao strong{display:block}.balao small{display:block;margin:0;font-size:.75rem;text-transform:none;letter-spacing:0;font-weight:400}.balao div div{font-weight:500}
 .game.prox{margin-bottom:.45rem}
 @media (min-width:900px){#news,#news.longa{grid-template-rows:minmax(0,1fr) 16rem}}
+#corpo{overflow:hidden}#txt small{flex:none;margin-top:.4rem}
 </style>
 <header><div><div class="eyebrow">Santos Futebol Clube</div><h1>Central de Informações</h1></div><div class="rel"><div id="clock" class="n"></div><div id="date"></div></div></header>
 <main><article id="news" class="card"><div id="vid"><div id="yt"></div><span id="vtag">Vídeo oficial · Santos FC</span></div><div id="img"><div id="fundo"></div><img id="foto" alt=""><span id="quem"></span></div><div id="txt"><h2 id="title">Carregando notícias…</h2><div id="corpo"><p id="summary"></p></div><small><span id="meta"></span> <a id="link" target="_blank" rel="noopener">Ler matéria original</a></small></div></article>
@@ -201,9 +202,9 @@ async function exibirNoticia(){
   mostrarFoto(f);atualizaRodape();
   const caber=()=>{const h=$('title'),p=$('summary'),box=$('corpo');
     const set=k=>{p.style.fontSize=k+'rem';h.style.fontSize=Math.max(2.1,k*1.3)+'rem'};
-    const cabe=()=>p.offsetHeight<=box.clientHeight&&$('txt').scrollHeight<=$('txt').clientHeight+1;
+    const cabe=()=>p.offsetHeight<=box.clientHeight-parseFloat(getComputedStyle(box).paddingTop)-6&&$('txt').scrollHeight<=$('txt').clientHeight+1;
     let k=1.9;set(k);while(k>.9&&!cabe()){k-=.05;set(k)}};
-  caber();$('img').style.opacity=1;$('txt').style.opacity=1;
+  reajustar=caber;caber();$('img').style.opacity=1;$('txt').style.opacity=1;
   // cada página fica na tela conforme a quantidade de palavras
   const tempo=x=>Math.max(VID.tempoNoticia,Math.ceil(x.split(/\s+/).length/2.5)+3);
   let soma=tempo(n.title+' '+(pags[0]||''));
@@ -458,7 +459,8 @@ const fresh=n=>recente(n)&&limpo(n);
 const corpo=h=>{const t=strip(String(h||'').replace(/<(script|style|figure)[\s\S]*?<\/\1>/gi,' ').replace(/<\/(p|h\d|li|div)>|<br\s*\/?>/gi,'$& '),12000).replace(/(O post|The post) .*$/,'').trim();return seguro(t)?t:''};
 // divide o texto inteiro em páginas, sem perder nenhuma palavra
 function paginas(t,max=300){const out=[];let p='';for(const w of t.split(/\s+/)){if(p&&(p+' '+w).length>max){const k=Math.max(p.lastIndexOf('. '),p.lastIndexOf('! '),p.lastIndexOf('? '));if(k>max*.5){out.push(p.slice(0,k+1));p=p.slice(k+2)}else{out.push(p);p=''}}p+=(p?' ':'')+w}if(p)out.push(p);return out}
-let timersPag=[];
+let timersPag=[],reajustar=null;
+addEventListener('resize',()=>reajustar?.());document.fonts?.addEventListener('loadingdone',()=>reajustar?.());
 async function news(){
   const official=source('Site oficial',async()=>(await json('https://www.santosfc.com.br/wp-json/wp/v2/posts?per_page=15&_embed=1&_='+Date.now())).map(p=>({title:strip(p.title.rendered,160),summary:strip(p.excerpt.rendered,420),body:corpo(p.content?.rendered),link:p.link,date:p.date_gmt+'Z',source:'Santos FC (oficial)',image:p._embedded?.['wp:featuredmedia']?.[0]?.source_url,cands:candidatos(p.content?.rendered,p._embedded?.['wp:featuredmedia']?.[0])})));
   const portals=[['ge','ge.globo.com'],['UOL','uol.com.br']].map(([name,site])=>source(name,async()=>{
@@ -508,7 +510,8 @@ setInterval(()=>{const b=$('weather');b.style.opacity=0;setTimeout(()=>{cid++;de
 // ===== VÍDEOS OFICIAIS (configurável) =====
 const VID={ativo:true,tempoNoticia:15,cadaNoticias:3,maxSeg:1800,maxDias:120,maxVideos:10,buscaMin:15,
   canais:[{id:'UC0uRT_armQXqds_rjTjqJ0g',nome:'Santos TV'}]}; // acrescente outros canais oficiais aqui
-const VBAD=new Map(),TOCADOS=new Set();let PL=null,YTOK=false,ultimoVid='',bloqueio=0,falhas=0;const PV={};
+const VBAD=new Map(),TOCADOS=new Set((()=>{try{return JSON.parse(localStorage.getItem('tocados'))||[]}catch{return[]}})());
+const guardaTocados=()=>{try{localStorage.setItem('tocados',JSON.stringify([...TOCADOS].slice(-40)))}catch{}};let PL=null,YTOK=false,ultimoVid='',bloqueio=0,falhas=0;const PV={};
 window.onYouTubeIframeAPIReady=()=>{PL=new YT.Player('yt',{playerVars:{autoplay:1,mute:1,controls:0,rel:0,playsinline:1,modestbranding:1,disablekb:1,iv_load_policy:3,fs:0},events:{
   onReady:()=>{YTOK=true},
   onStateChange:e=>{if(e.data===1&&PV.ini){PV.ini();PV.ini=null}if(e.data===0)PV.fim&&PV.fim(true)},
@@ -518,7 +521,7 @@ async function disponivel(id){try{const r=await fetch('https://www.youtube.com/o
 function proximoVideo(){
   const pool=(data.videos?.data||[]).slice(0,VID.maxVideos).filter(v=>!(VBAD.get(v.id)>Date.now())&&v.id!==ultimoVid&&Date.now()-new Date(v.date)<VID.maxDias*864e5);
   if(!pool.length)return null;const nunca=pool.filter(v=>!TOCADOS.has(v.id));
-  if(nunca.length)return nunca[0];TOCADOS.clear();return pool[0]}
+  if(nunca.length)return nunca[0];TOCADOS.clear();guardaTocados();return pool[0]}
 function tocarVideo(v){return new Promise(async res=>{
   if(!YTOK||!PL){res(false);return}
   if(!await disponivel(v.id)){VBAD.set(v.id,Date.now()+6*36e5);res(false);return}
@@ -526,7 +529,7 @@ function tocarVideo(v){return new Promise(async res=>{
   const fim=(ok,ruim)=>{if(feito)return;feito=true;clearTimeout(wd);PV.fim=null;PV.ini=null;
     if(ruim===1)VBAD.set(v.id,Date.now()+6*36e5);
     if(ruim===2){VBAD.set(v.id,Date.now()+3*36e5);if(++falhas>=2)bloqueio=Date.now()+30*6e4}
-    if(ok){falhas=0;TOCADOS.add(v.id);ultimoVid=v.id;}
+    if(ok){falhas=0;TOCADOS.add(v.id);guardaTocados();ultimoVid=v.id;}
     $('vid').classList.remove('on');setTimeout(()=>{try{PL.stopVideo()}catch{}},700);res(ok)};
   PV.fim=fim;
   // até 60s para começar; depois só corta se ficar 60s sem avançar
@@ -542,13 +545,15 @@ function tocarVideo(v){return new Promise(async res=>{
 })}
 async function videos(){
   const res=await Promise.all(VID.canais.map(c=>source('YouTube '+c.nome,async()=>{
-    const d=await json('https://api.rss2json.com/v1/api.json?rss_url='+encodeURIComponent('https://www.youtube.com/feeds/videos.xml?channel_id='+c.id));
-    if(d.status!=='ok')throw Error(d.message||'feed indisponível');
-    if(!/santos/i.test((d.feed?.title||'')+' '+(d.feed?.author||'')))throw Error('canal não confere com o Santos FC');
-    return d.items.map(i=>({id:((i.guid||'').replace(/^yt:video:/,''))||((i.link||'').split('v=')[1]||'').slice(0,11),title:strip(i.title,120),date:i.pubDate.replace(' ','T')+'Z',canal:c.nome})).filter(v=>/^[\w-]{11}$/.test(v.id))})));
+    const ler=async q=>{const d=await json('https://api.rss2json.com/v1/api.json?rss_url='+encodeURIComponent('https://www.youtube.com/feeds/videos.xml?'+q));
+      if(d.status!=='ok'||!d.items?.length)throw Error(d.message||'feed indisponível');
+      if(!/santos/i.test([d.feed?.title,d.feed?.author,d.items[0].author].join(' ')))throw Error('canal não confere com o Santos FC');return d};
+    let short=true,d;
+    try{d=await ler('playlist_id=UUSH'+c.id.slice(2))}catch{short=false;d=await ler('channel_id='+c.id)}
+    return d.items.map(i=>({id:((i.guid||'').replace(/^yt:video:/,''))||((i.link||'').split('v=')[1]||'').slice(0,11),title:strip(i.title,120),date:i.pubDate.replace(' ','T')+'Z',canal:c.nome,short})).filter(v=>/^[\w-]{11}$/.test(v.id))})));
   if(res.every(r=>!r))return;
   const vistos=new Set(),limite=Date.now()-VID.maxDias*864e5;
-  const biblioteca=[...res.flatMap(r=>r||[]),...(data.videos?.data||[])]
+  const biblioteca=[...res.flatMap(r=>r||[]),...(data.videos?.data||[]).filter(v=>res.some(r=>r?.[0]&&r[0].short===v.short))]
     .filter(v=>v.id&&new Date(v.date).getTime()>=limite&&!vistos.has(v.id)&&vistos.add(v.id))
     .sort((a,b)=>new Date(b.date)-new Date(a.date))
     .slice(0,VID.maxVideos);
