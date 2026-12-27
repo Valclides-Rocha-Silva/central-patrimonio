@@ -141,6 +141,14 @@ img.weather-icon{width:2.7rem;height:2.7rem;margin:-.3rem 0}
 .game.prox{margin-bottom:.45rem}
 @media (min-width:900px){#news,#news.longa{grid-template-rows:minmax(0,1fr) 16rem}}
 #corpo{overflow:hidden}#txt small{flex:none;margin-top:.4rem}
+#admin{background:#eceef1!important;color:#111;z-index:50}
+.resumo{padding:.7rem 1rem;border-radius:10px;font-weight:700;margin:.8rem 0}.resumo.bom{background:#dcf2e3;color:#125c2c}.resumo.ruim{background:#fbe0de;color:#8c1d16}
+.grade{display:grid;grid-template-columns:repeat(auto-fit,minmax(17rem,1fr));gap:.8rem;margin-bottom:.8rem;align-items:start}
+.cx{background:#fff;border:1px solid #d9dce1;border-radius:12px;padding:.8rem 1rem;font-size:.9rem;min-width:0}
+.cx h3{margin:0 0 .4rem}
+.ln{display:flex;justify-content:space-between;gap:.8rem;padding:.3rem 0;border-top:1px solid #eee}
+.ln b{text-align:right}.ln b.bom{color:#18803b}.ln b.ruim{color:#b3261e}
+.cx ul{margin:0;padding:0;list-style:none;max-height:18rem;overflow:auto}.cx li{padding:.35rem 0;border-top:1px solid #eee;line-height:1.35}
 </style>
 <header><div><div class="eyebrow">Santos Futebol Clube</div><h1>Central de Informações</h1></div><div class="rel"><div id="clock" class="n"></div><div id="date"></div></div></header>
 <main><article id="news" class="card"><div id="vid"><div id="yt"></div><span id="vtag">Vídeo oficial · Santos FC</span></div><div id="img"><div id="fundo"></div><img id="foto" alt=""><span id="quem"></span></div><div id="txt"><h2 id="title">Carregando notícias…</h2><div id="corpo"><p id="summary"></p></div><small><span id="meta"></span> <a id="link" target="_blank" rel="noopener">Ler matéria original</a></small></div></article>
@@ -445,7 +453,19 @@ function logo(x){
 const COMP={'bra.1':'Campeonato Brasileiro','bra.camp.paulista':'Campeonato Paulista','bra.copa_do_brazil':'Copa do Brasil','conmebol.sudamericana':'Copa Sul-Americana','conmebol.libertadores':'Copa Libertadores','club.friendly':'Amistoso'};
 const nomeComp=x=>COMP[x.code]||x.competition;
 const hh=d=>d?fmt(d,{hour:'2-digit',minute:'2-digit'}):'--:--';
-const json=async u=>{const r=await fetch(u,{signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error('HTTP '+r.status);return r.json()};
+const buscar=async u=>{const r=await fetch(u,{signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error('HTTP '+r.status);return r.json()};
+// rss2json (gratuito): cada feed é consultado no máximo 1 vez por hora; no erro 429, pausa 30 min.
+// A resposta e a pausa ficam guardadas no navegador, então recarregar a página não gasta consultas.
+const le=k=>{try{return JSON.parse(localStorage.getItem(k))}catch{return null}};
+const grava=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
+const RSS=new Map();let pausaRSS=le('pausaRSS')||0;
+const json=async u=>{
+  if(!u.includes('api.rss2json.com'))return buscar(u);
+  const k='rss:'+u,c=RSS.get(k)||le(k);
+  if(c&&Date.now()-c.at<36e5)return c.d;
+  if(Date.now()<pausaRSS)throw Error('pausa');
+  try{const d=await buscar(u);if(d.status==='ok'){const n={at:Date.now(),d};RSS.set(k,n);grava(k,n)}return d}
+  catch(e){if(e.message==='HTTP 429'){pausaRSS=Date.now()+30*6e4;grava('pausaRSS',pausaRSS)}throw e}};
 const log={};
 async function source(name,fn){try{const r=await fn();log[name]='OK, '+hm(Date.now());return r}catch(e){log[name]='Falha: '+e.message+', '+hm(Date.now());return null}}
 function save(k,v){data[k]={data:v,at:new Date().toISOString()};try{localStorage.setItem('central',JSON.stringify(data))}catch{}}
@@ -508,20 +528,27 @@ async function weather(){
 let cid=0;const cidadeAtual=()=>{const l=data.clima?.data?.cidades;return l?l[cid%l.length]:data.clima?.data};
 setInterval(()=>{const b=$('weather');b.style.opacity=0;setTimeout(()=>{cid++;desenhaTempo();mostraAlertas();b.style.opacity=1},400)},12000);
 // ===== VÍDEOS OFICIAIS (configurável) =====
-const VID={ativo:true,tempoNoticia:15,cadaNoticias:3,maxSeg:1800,maxDias:120,maxVideos:10,buscaMin:15,
+const VID={ativo:true,tempoNoticia:15,cadaNoticias:3,minSeg:180,maxSeg:900,maxDias:120,maxVideos:10,buscaMin:15,
   canais:[{id:'UC0uRT_armQXqds_rjTjqJ0g',nome:'Santos TV'}]}; // acrescente outros canais oficiais aqui
 const VBAD=new Map(),TOCADOS=new Set((()=>{try{return JSON.parse(localStorage.getItem('tocados'))||[]}catch{return[]}})());
 const guardaTocados=()=>{try{localStorage.setItem('tocados',JSON.stringify([...TOCADOS].slice(-40)))}catch{}};let PL=null,YTOK=false,ultimoVid='',bloqueio=0,falhas=0;const PV={};
 window.onYouTubeIframeAPIReady=()=>{PL=new YT.Player('yt',{playerVars:{autoplay:1,mute:1,controls:0,rel:0,playsinline:1,modestbranding:1,disablekb:1,iv_load_policy:3,fs:0},events:{
   onReady:()=>{YTOK=true},
-  onStateChange:e=>{if(e.data===1&&PV.ini){PV.ini();PV.ini=null}if(e.data===0)PV.fim&&PV.fim(true)},
+  onStateChange:e=>{if(e.data===1&&PV.ini){PV.ini();PV.ini=null}if(e.data===0&&PL.getCurrentTime()>=PL.getDuration()-3)PV.fim&&PV.fim(true)},
   onError:()=>PV.fim&&PV.fim(false,1)}})};
 {const sc=document.createElement('script');sc.src='https://www.youtube.com/iframe_api';sc.onerror=()=>{log['YouTube player']='Falha ao carregar o player'};document.head.append(sc)}
 async function disponivel(id){try{const r=await fetch('https://www.youtube.com/oembed?format=json&url='+encodeURIComponent('https://www.youtube.com/watch?v='+id),{signal:AbortSignal.timeout(8000)});return![401,403,404].includes(r.status)}catch{return true}}
+const FORA=/\b(coletiva|entrevista|ao vivo|live|jogo completo|presidente|presidencia|diretoria|conselho|marcelo teixeira|assembleia|balanco|podcast)\b/;
+const PREF=/\b(melhores momentos|melhores lances|lances|gols?|golacos?|treinos?|treinamento|bastidores|defesas)\b/;
+const videoOk=v=>!FORA.test(norm(v.title))&&seguro(v.title);
+let ultimoTipo=(()=>{try{return localStorage.getItem('tipoVideo')||'s'}catch{return's'}})();
 function proximoVideo(){
-  const pool=(data.videos?.data||[]).slice(0,VID.maxVideos).filter(v=>!(VBAD.get(v.id)>Date.now())&&v.id!==ultimoVid&&Date.now()-new Date(v.date)<VID.maxDias*864e5);
-  if(!pool.length)return null;const nunca=pool.filter(v=>!TOCADOS.has(v.id));
-  if(nunca.length)return nunca[0];TOCADOS.clear();guardaTocados();return pool[0]}
+  const pool=(data.videos?.data||[]).filter(v=>v.tipo&&videoOk(v)&&!(VBAD.get(v.id)>Date.now())&&v.id!==ultimoVid&&Date.now()-new Date(v.date)<VID.maxDias*864e5);
+  if(!pool.length)return null;
+  const vez=ultimoTipo==='s'?'l':'s',doTipo=pool.filter(v=>v.tipo===vez),base=doTipo.length?doTipo:pool;
+  let nunca=base.filter(v=>!TOCADOS.has(v.id));
+  if(!nunca.length){base.forEach(v=>TOCADOS.delete(v.id));guardaTocados();nunca=base}
+  return nunca.find(v=>PREF.test(norm(v.title)))||nunca[0]}
 function tocarVideo(v){return new Promise(async res=>{
   if(!YTOK||!PL){res(false);return}
   if(!await disponivel(v.id)){VBAD.set(v.id,Date.now()+6*36e5);res(false);return}
@@ -529,41 +556,42 @@ function tocarVideo(v){return new Promise(async res=>{
   const fim=(ok,ruim)=>{if(feito)return;feito=true;clearTimeout(wd);PV.fim=null;PV.ini=null;
     if(ruim===1)VBAD.set(v.id,Date.now()+6*36e5);
     if(ruim===2){VBAD.set(v.id,Date.now()+3*36e5);if(++falhas>=2)bloqueio=Date.now()+30*6e4}
-    if(ok){falhas=0;TOCADOS.add(v.id);guardaTocados();ultimoVid=v.id;}
+    if(ok){falhas=0;TOCADOS.add(v.id);guardaTocados();ultimoVid=v.id;ultimoTipo=v.tipo;try{localStorage.setItem('tipoVideo',v.tipo)}catch{};}
     $('vid').classList.remove('on');setTimeout(()=>{try{PL.stopVideo()}catch{}},700);res(ok)};
   PV.fim=fim;
   // até 60s para começar; depois só corta se ficar 60s sem avançar
   let comecou=false,pos=-1,parado=Date.now();
-  PV.ini=()=>{comecou=true;parado=Date.now();if((PL.getDuration()||0)>VID.maxSeg)fim(false,1)};
+  PV.ini=()=>{comecou=true;parado=Date.now();const d=PL.getDuration()||0;
+    if(d>VID.maxSeg||(v.tipo==='l'&&d&&d<VID.minSeg)){fim(false,1);return}
+    $('vid').classList.add('on');barra(0)};
   const vigia=()=>{let t=pos;try{t=PL.getCurrentTime()||0}catch{}
     if(t!==pos){pos=t;if(comecou)parado=Date.now()}
-    if(Date.now()-parado>=60000){fim(false,2);return}
+    if(Date.now()-parado>=90000){fim(false,2);return}
     wd=setTimeout(vigia,2000)};
   wd=setTimeout(vigia,2000);
-  $('vid').classList.add('on');barra(0);
   try{PL.loadVideoById(v.id);PL.mute()}catch{fim(false,1)}
 })}
 async function videos(){
-  const res=await Promise.all(VID.canais.map(c=>source('YouTube '+c.nome,async()=>{
-    const ler=async q=>{const d=await json('https://api.rss2json.com/v1/api.json?rss_url='+encodeURIComponent('https://www.youtube.com/feeds/videos.xml?'+q));
-      if(d.status!=='ok'||!d.items?.length)throw Error(d.message||'feed indisponível');
-      if(!/santos/i.test([d.feed?.title,d.feed?.author,d.items[0].author].join(' ')))throw Error('canal não confere com o Santos FC');return d};
-    let short=true,d;
-    try{d=await ler('playlist_id=UUSH'+c.id.slice(2))}catch{short=false;d=await ler('channel_id='+c.id)}
-    return d.items.map(i=>({id:((i.guid||'').replace(/^yt:video:/,''))||((i.link||'').split('v=')[1]||'').slice(0,11),title:strip(i.title,120),date:i.pubDate.replace(' ','T')+'Z',canal:c.nome,short})).filter(v=>/^[\w-]{11}$/.test(v.id))})));
+  const ler=async q=>{const d=await json('https://api.rss2json.com/v1/api.json?rss_url='+encodeURIComponent('https://www.youtube.com/feeds/videos.xml?'+q));
+    if(d.status!=='ok'||!d.items?.length)throw Error(d.message||'feed indisponível');
+    if(!/santos/i.test([d.feed?.title,d.feed?.author,d.items[0].author].join(' ')))throw Error('canal não confere com o Santos FC');return d};
+  const res=await Promise.all(VID.canais.flatMap(c=>['l','s'].map(tipo=>source(`YouTube ${c.nome} ${tipo==='l'?'vídeos':'shorts'}`,async()=>{
+    const id=c.id.slice(2);let d;
+    if(tipo==='s')d=await ler('playlist_id=UUSH'+id);
+    else try{d=await ler('playlist_id=UULF'+id)}catch{d=await ler('channel_id='+c.id)}
+    return d.items.map(i=>({id:((i.guid||'').replace(/^yt:video:/,''))||((i.link||'').split('v=')[1]||'').slice(0,11),title:strip(i.title,120),date:i.pubDate.replace(' ','T')+'Z',canal:c.nome,tipo})).filter(v=>/^[\w-]{11}$/.test(v.id))}))));
   if(res.every(r=>!r))return;
   const vistos=new Set(),limite=Date.now()-VID.maxDias*864e5;
-  const biblioteca=[...res.flatMap(r=>r||[]),...(data.videos?.data||[]).filter(v=>res.some(r=>r?.[0]&&r[0].short===v.short))]
-    .filter(v=>v.id&&new Date(v.date).getTime()>=limite&&!vistos.has(v.id)&&vistos.add(v.id))
-    .sort((a,b)=>new Date(b.date)-new Date(a.date))
-    .slice(0,VID.maxVideos);
-  save('videos',biblioteca);
+  const todos=[...res.flatMap(r=>r||[]),...(data.videos?.data||[])]
+    .filter(v=>v.tipo&&v.id&&videoOk(v)&&new Date(v.date).getTime()>=limite&&!vistos.has(v.id)&&vistos.add(v.id))
+    .sort((a,b)=>new Date(b.date)-new Date(a.date));
+  save('videos',['l','s'].flatMap(t=>todos.filter(v=>v.tipo===t).slice(0,VID.maxVideos)));
 }
 let contN=0;
 async function ciclo(){
   let tocou=false,ok=false;
   try{
-    if(VID.ativo&&contN>=VID.cadaNoticias&&Date.now()>bloqueio){const v=proximoVideo();contN=0;if(v)tocou=await tocarVideo(v)}
+    if(VID.ativo&&contN>=VID.cadaNoticias&&Date.now()>bloqueio){contN=0;for(let n=0,v;n<4&&!tocou&&Date.now()>bloqueio&&(v=proximoVideo());n++){tocou=await tocarVideo(v);if(!tocou&&!(VBAD.get(v.id)>Date.now()))break}}
     if(!tocou){ok=await exibirNoticia();if(ok)contN++}
   }catch(e){console.error(e)}
   setTimeout(ciclo,tocou?500:ok?duracao*1000:3000);
@@ -575,12 +603,25 @@ async function run(job){
 }
 const updateAll=async()=>{await run(elenco);await Promise.all([news,games,weather,videos,avisos,resultados].map(run))};
 function admin(){
-  const a=$('admin');a.hidden=false;const b=$('info');b.textContent='';
-  for(const [k,n] of [['noticias','Notícias'],['jogos','Jogos'],['clima','Clima'],['elenco','Elenco (pessoas)']])el('p',`${n}: ${hm(data[k]?.at)}`,b);
-  for(const [k,v] of Object.entries(log))el('p',`${k}: ${v}`,b);
-  el('h3','No ar',b);for(const n of data.noticias?.data||[])el('li',`${n.title} [foto: ${n.fotos?.[0]?.nivel||'sem foto'}${n.pessoas?.length?', pessoas: '+n.pessoas.map(p=>p.nome).join(', '):''}]`,b);
-  el('h3','Vídeos oficiais ('+(data.videos?.data||[]).length+')',b);for(const v of data.videos?.data||[])el('li',v.title+(VBAD.get(v.id)>Date.now()?' [ignorado]':''),b);
-  el('h3','Bloqueadas pelo filtro ('+rejeitadas.length+')',b);for(const n of rejeitadas)el('li',n,b);
+  $('admin').hidden=false;const b=$('info');b.textContent='';
+  const caixa=(titulo,pai,cls='')=>{const c=el('section','',pai);c.className='cx '+cls;el('h3',titulo,c);return c};
+  const linha=(c,nome,valor,estado)=>{const l=el('div','',c);l.className='ln';el('span',nome,l);el('b',valor,l).className=estado||''};
+  const erros={'pausa':'aguardando o limite liberar','Failed to fetch':'sem resposta','HTTP 429':'limite de consultas atingido','HTTP 400':'pedido recusado','HTTP 404':'não encontrado'};
+  const grupos=[['Notícias',/oficial|Gazeta|Agência|^ge$|UOL/],['Vídeos',/YouTube/],['Jogos e elenco',/ESPN|Resultados/],['Clima e alertas',/Meteo|INMET/],['Outros',/./]];
+  const todas=Object.entries(log),falhas=todas.filter(([,v])=>v.startsWith('Falha')).length;
+  const aviso=el('div',falhas?`${falhas} de ${todas.length} fontes com falha`:'Todas as fontes responderam',b);aviso.className='resumo '+(falhas?'ruim':'bom');
+  const g=el('div','',b);g.className='grade';
+  const at=caixa('Última atualização',g);for(const [k,n] of [['noticias','Notícias'],['videos','Vídeos'],['jogos','Jogos'],['clima','Clima'],['elenco','Elenco']])linha(at,n,data[k]?.at?hm(data[k].at):'sem dados',data[k]?.at?'':'ruim');
+  let resto=todas;
+  for(const [titulo,re] of grupos){
+    const meus=resto.filter(([k])=>re.test(k));resto=resto.filter(([k])=>!re.test(k));if(!meus.length)continue;
+    const c=caixa(titulo,g);
+    for(const [k,v] of meus){const ok=v.startsWith('OK'),cod=v.replace(/^Falha: /,'').split(',')[0];linha(c,k.replace('YouTube Santos TV ','Santos TV: ').replace('ESPN ','').replace('Resultados ','Resultados: '),ok?'OK':erros[cod]||cod,ok?'bom':'ruim')}}
+  const listas=el('div','',b);listas.className='grade listas';
+  const lista=(titulo,itens)=>{const c=caixa(`${titulo} (${itens.length})`,listas),u=el('ul','',c);for(const t of itens)el('li',t,u);if(!itens.length)el('li','Nada por aqui',u)};
+  lista('Notícias no ar',(data.noticias?.data||[]).map(n=>`${n.title} · ${n.fotos?.[0]?.nivel?'com foto':'sem foto própria'}`));
+  lista('Vídeos oficiais',(data.videos?.data||[]).map(v=>(v.tipo==='s'?'Short · ':'Vídeo · ')+v.title+(VBAD.get(v.id)>Date.now()?' (ignorado)':'')));
+  lista('Bloqueadas pelo filtro',rejeitadas);
 }
 try{data=JSON.parse(localStorage.getItem('central'))||{}}catch{}
 montarIndice();
