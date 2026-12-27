@@ -169,9 +169,12 @@ const RETORNO=/\b(volta|voltou|retorna|retornou|recuperad[oa]|recupera)( \w+){0,
 const POS=/vit[óo]ria|venc|gole?ad|gola[çc]o|\bgol\b|t[íi]tulo|conquist|campe|classific|invicto|renov|contrat|refor[çc]o|apresent|estr[ée]ia|estreou|homenag|recorde|destaque|elogi|convoc|\bbase\b|sub-?\d\d|feminin|craque|[íi]dolo|anivers|festa|torcida|ingresso|s[óo]cio|lota|Rei Pel[ée]|retorn|recuper|melhor/i;
 const texto=t=>norm(t).replace(RETORNO,'retorna');
 const seguro=t=>{const x=texto(t);return !NEG.test(x)&&!OUTRA.test(x)&&!ELEICAO.test(x)};
+const ANTES=/^(O|E|A|Do|No|Ao|Ex|Em|Para|Com|Pelo|Sem|Por|Mas|Já|Veja|Hoje|Agora|Onde|Quando|Como|Após|Clube|Time|Peixe|Mercado|Retrospectiva|Base|Sub)$/;
+const sobrenome=t=>{if(/\b(Peixe|Vila Belmiro|Santos FC|Santos Futebol|alvinegro|Meninos da Vila|Sereias)\b/i.test(t))return false;
+  const usos=[...t.matchAll(/(?:(\p{Lu}\p{Ll}+) )?\bSantos\b/gu)];return usos.length>0&&usos.every(m=>m[1]&&!ANTES.test(m[1]))};
 const limpo=n=>{const t=n.title+' '+(n.summary||''),of=n.source.includes('oficial');
   if(CFG.somenteOficial&&!of)return false;
-  if(!seguro(t))return false;
+  if(!seguro(t)||(!of&&sobrenome(t)))return false;
   if(CFG.exigirPositivoNosPortais&&!of&&!POS.test(t))return false;
   return true};
 let rejeitadas=[];
@@ -193,7 +196,9 @@ function vazio(){$('title').textContent='Nenhuma notícia dos últimos 3 dias di
 const VISTAS=new Set();let ultimaNoticia='',duracao=15;
 async function exibirNoticia(){
   timersPag.forEach(clearTimeout);timersPag=[];
-  const todas=(data.noticias?.data||[]).filter(fresh),comTexto=todas.filter(x=>x.source.includes('oficial')||(x.body||x.summary||'').length>=120),list=comTexto.length?comTexto:todas;
+  // todas as fontes entram, uma de cada por vez
+  const porFonte={};for(const x of (data.noticias?.data||[]).filter(fresh))(porFonte[x.source]||=[]).push(x);
+  const filas=Object.values(porFonte),list=[];for(let k=0;filas.some(f=>f[k]);k++)for(const f of filas)if(f[k])list.push(f[k]);
   if(!list.length){if(data.noticias)vazio();return false}
   const chave=x=>x.link||x.title;
   let n=list.find(x=>!VISTAS.has(chave(x)));
@@ -273,10 +278,11 @@ async function avisos(){
 }
 // ===== RESULTADOS DA RODADA (últimos 7 dias; derrotas do Santos ficam de fora) =====
 async function resultados(){
-  const dia=t=>new Intl.DateTimeFormat('en-CA',TZ).format(t).replace(/-/g,''),ligas=['bra.1','bra.camp.paulista'];
+  const dia=t=>new Date(t-3*36e5).toISOString().slice(0,10).replace(/-/g,''),ligas=['bra.1','bra.camp.paulista'];
   const res=await Promise.all(ligas.map(c=>source('Resultados '+c,async()=>{
-    const d=await json(`https://site.api.espn.com/apis/site/v2/sports/soccer/${c}/scoreboard?dates=${dia(Date.now()-7*864e5)}-${dia(Date.now())}`);
-    return (d.events||[]).filter(e=>e.status?.type?.completed).flatMap(e=>{const t=e.competitions[0].competitors,h=t.find(x=>x.homeAway==='home'),f=t.find(x=>x.homeAway==='away'),eu=t.find(x=>x.team.id==='2674');
+    const url=`https://site.api.espn.com/apis/site/v2/sports/soccer/${c}/scoreboard`;
+    let d;try{d=await json(`${url}?dates=${dia(Date.now()-7*864e5)}-${dia(Date.now())}`)}catch{d=await json(url)}
+    return (d.events||[]).filter(e=>e.status?.type?.completed&&Date.now()-new Date(e.date)<8*864e5).flatMap(e=>{const t=e.competitions[0].competitors,h=t.find(x=>x.homeAway==='home'),f=t.find(x=>x.homeAway==='away'),eu=t.find(x=>x.team.id==='2674');
       if(eu&&+eu.score<+t.find(x=>x!==eu).score)return[];
       return[`${h.team.shortDisplayName} ${h.score} x ${f.score} ${f.team.shortDisplayName}`]})})));
   if(res.every(r=>!r))return;
