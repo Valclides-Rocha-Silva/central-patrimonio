@@ -556,7 +556,7 @@ const guardaTocados=()=>{try{localStorage.setItem('tocados',JSON.stringify([...T
 window.onYouTubeIframeAPIReady=()=>{PL=new YT.Player('yt',{playerVars:{autoplay:1,mute:1,controls:0,rel:0,playsinline:1,modestbranding:1,disablekb:1,iv_load_policy:3,fs:0},events:{
   onReady:()=>{YTOK=true},
   onStateChange:e=>{if(e.data===1&&PV.ini){PV.ini();PV.ini=null}if(e.data===0&&PL.getCurrentTime()>=PL.getDuration()-3)PV.fim&&PV.fim(true)},
-  onError:()=>PV.fim&&PV.fim(false,1)}})};
+  onError:e=>{log['YouTube player']=`Falha: erro ${e.data} do YouTube, ${hm(Date.now())}`;PV.fim&&PV.fim(false,1)}}})};
 {const sc=document.createElement('script');sc.src='https://www.youtube.com/iframe_api';sc.onerror=()=>{log['YouTube player']='Falha ao carregar o player'};document.head.append(sc)}
 async function disponivel(id){try{const r=await fetch('https://www.youtube.com/oembed?format=json&url='+encodeURIComponent('https://www.youtube.com/watch?v='+id),{signal:AbortSignal.timeout(8000)});return![401,403,404].includes(r.status)}catch{return true}}
 const FORA=/\b(coletiva|entrevista|ao vivo|live|jogo completo|presidente|presidencia|diretoria|conselho|marcelo teixeira|assembleia|balanco|podcast)\b/;
@@ -576,8 +576,9 @@ function tocarVideo(v){return new Promise(async res=>{
   let feito=false,wd;
   const fim=(ok,ruim)=>{if(feito)return;feito=true;clearTimeout(wd);PV.fim=null;PV.ini=null;
     if(ruim===1)VBAD.set(v.id,Date.now()+6*36e5);
-    if(ruim===2){VBAD.set(v.id,Date.now()+3*36e5);if(++falhas>=2)bloqueio=Date.now()+30*6e4}
-    if(ok){falhas=0;TOCADOS.add(v.id);guardaTocados();ultimoVid=v.id;ultimoTipo=v.tipo;try{localStorage.setItem('tipoVideo',v.tipo)}catch{};}
+    if(ruim===2){VBAD.set(v.id,Date.now()+15*6e4);if(++falhas>=3){bloqueio=Date.now()+5*6e4;falhas=0}
+      log['YouTube player']=`Falha: ${comecou?'vídeo travou':'não deu play'}, ${hm(Date.now())}`}
+    if(ok){log['YouTube player']='OK, '+hm(Date.now());falhas=0;TOCADOS.add(v.id);guardaTocados();ultimoVid=v.id;ultimoTipo=v.tipo;try{localStorage.setItem('tipoVideo',v.tipo)}catch{};}
     $('vid').classList.remove('on');setTimeout(()=>{try{PL.stopVideo()}catch{}},700);res(ok)};
   PV.fim=fim;
   // até 60s para começar; depois só corta se ficar 60s sem avançar
@@ -585,13 +586,14 @@ function tocarVideo(v){return new Promise(async res=>{
   PV.ini=()=>{comecou=true;parado=Date.now();const d=PL.getDuration()||0;
     if(d>VID.maxSeg||(v.tipo==='l'&&d&&d<VID.minSeg)){fim(false,1);return}
     };
-  const vigia=()=>{let t=pos;try{t=PL.getCurrentTime()||0}catch{}
+  const vigia=()=>{if(!comecou)try{PL.mute();PL.playVideo()}catch{}
+    let t=pos;try{t=PL.getCurrentTime()||0}catch{}
     if(t!==pos){pos=t;if(comecou)parado=Date.now()}
-    if(Date.now()-parado>=90000||(!comecou&&Date.now()-inicio>=20000)){fim(false,2);return}
+    if(Date.now()-parado>=90000||(!comecou&&Date.now()-inicio>=30000)){fim(false,2);return}
     wd=setTimeout(vigia,2000)};
   wd=setTimeout(vigia,2000);
   $('vid').classList.add('on');barra(0);const inicio=Date.now();
-  try{PL.loadVideoById(v.id);PL.mute()}catch{fim(false,1)}
+  try{PL.mute();PL.loadVideoById(v.id);PL.playVideo()}catch{fim(false,1)}
 })}
 async function videos(){
   const ler=async q=>{const d=await json('https://api.rss2json.com/v1/api.json?rss_url='+encodeURIComponent('https://www.youtube.com/feeds/videos.xml?'+q));
