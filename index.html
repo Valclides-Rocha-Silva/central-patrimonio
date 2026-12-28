@@ -165,7 +165,7 @@ img.weather-icon{width:2.7rem;height:2.7rem;margin:-.3rem 0}
 const CFG={somenteOficial:false,exigirPositivoNosPortais:true, // true = só o site oficial
   pessoasExtra:[]};
 // Palavras inteiras, comparadas sem acentos
-const NEG=/\b(derrotas?|derrotad[oa]s?|perde[um]?|perder|perdemos|crise|critic(a|as|ou|ado|ada)|cobranca|cobrou|cobra|polemica|brigas?|brigou|vaias?|vaiad[oa]|rebaix\w*|lesao|lesoes|lesionad[oa]|desfalques?|erros?|errou|falhas?|falhou|fracasso|vexame|racis\w+|multa(do)?|punid[oa]|punicao|suspens(o|a|ao)|corrupcao|denuncias?|protestos?|ameaca\w*|confusao|escandalo|pressao|dividas?|atrasad[oa]s?|atrasos?|rescisao|dispensad[oa]|afastad[oa]|expuls[oa]\w*|eliminad[oa]|eliminacao|decepcao|fiasco|caos|ofensas?|insultos?|calote|pessimo|ruim|pior|sofre|goleado|especula\w*|sondagem|na mira)\b/;
+const NEG=/\b(derrotas?|derrotad[oa]s?|perde[um]?|perder|perdemos|crise|critic(a|as|ou|ado|ada)|crises|cobrancas?|cobrou|cobra|cobrados?|polemic[oa]s?|controversias?|controvers[oa]s?|tretas?|climao|bronca|brigas?|brigou|vaias?|vaiad[oa]|rebaix\w*|lesao|lesoes|lesionad[oa]|desfalques?|erros?|errou|falhas?|falhou|fracasso|vexame|racis\w+|multa(do)?|punid[oa]|punicao|suspens(o|a|ao)|corrupcao|denuncias?|protestos?|ameaca\w*|confusao|escandalo|pressao|dividas?|atrasad[oa]s?|atrasos?|rescisao|dispensad[oa]|afastad[oa]|expuls[oa]\w*|eliminad[oa]|eliminacao|decepcao|fiasco|caos|ofensas?|insultos?|calote|pessimo|ruim|pior|sofre|goleado|especula\w*|sondagem|na mira)\b/;
 const OUTRA=/\b(ginastica|ginasta|futsal|basquete|volei|voleibol|judo|natacao|surfe|skate|esports|e sports|atletismo|boxe|remo|tenis|handebol|futevolei|futebol de areia|beach soccer|xadrez|karate|taekwondo)\b/;
 const ELEICAO=/\b(eleicao|eleicoes|eleitoral|candidat\w*|chapa|oposicao|impeachment|reeleicao)\b/;
 const RETORNO=/\b(volta|voltou|retorna|retornou|recuperad[oa]|recupera)( \w+){0,3} (lesao|lesoes)\b/g;
@@ -177,10 +177,14 @@ const sobrenome=t=>{if(/\b(Peixe|Vila Belmiro|Santos FC|Santos Futebol|alvinegro
   const usos=[...t.matchAll(/(?:(\p{Lu}\p{Ll}+) )?\bSantos\b/gu)];return usos.length>0&&usos.every(m=>m[1]&&!ANTES.test(m[1]))};
 const QUESTIONA=/\b(sem os|sem o|sem a|iria|seria|teria|conseguiria|poderia|deveria|sera que|e se|precisa|vale a pena|relembre|retrospectiva|desempenho|analise|opiniao|coluna|emprestados)\b/;
 const tendenciosa=t=>t.includes('?')||QUESTIONA.test(norm(t));
+const PESSOA=/\b([Gg]oleiro|[Zz]agueiro|[Ll]ateral(-direito|-esquerdo)?|[Vv]olante|[Mm]eia|[Aa]tacante|[Jj]ogador|[Tt]écnico|[Tt]reinador|[Ll]utador|[Áá]rbitro) Santos\b|\bSantos(?=, d[oa] (?!Santos)\p{Lu})/gu;
+const homonimo=titulo=>{const r=titulo.replace(PESSOA,'');return r!==titulo&&!/\bSantos\b|\bPeixe\b|Vila Belmiro|[Aa]lvinegro Praiano/.test(r)};
+// portais: a boa notícia precisa estar no título, sem problema, saída ou negociação em aberto
+const RESSALVA=/\b(dificuldades?|problemas?|perdid[oa]s?|perdas?|preocupa\w*|impasse|risco|entrave|trava\w*|frustra\w*|desist\w*|recusa\w*|adeus|despedida|saida|sai do|deixa o|deixar o|de saida|emprestimo|emprestad[oa]|negocia\w*|proposta|interesse|mira|monitora|sonda\w*|tenta|apesar|em meio|cutuc\w*|provoca\w*|detona|dispara contra|rival)\b/;
 const limpo=n=>{const t=n.title+' '+(n.summary||''),of=n.source.includes('oficial');
   if(CFG.somenteOficial&&!of)return false;
-  if(!seguro(t)||(!of&&(sobrenome(t)||tendenciosa(t)||(n.source==='UOL'&&/^\p{Lu}\p{Ll}+ \p{Lu}\p{Ll}+: /u.test(n.title)))))return false;
-  if(CFG.exigirPositivoNosPortais&&!of&&!POS.test(t))return false;
+  if(!seguro(t)||(!of&&(sobrenome(t)||homonimo(n.title)||tendenciosa(t)||(n.source==='UOL'&&/^\p{Lu}\p{Ll}+ \p{Lu}\p{Ll}+: /u.test(n.title)))))return false;
+  if(CFG.exigirPositivoNosPortais&&!of&&(!POS.test(n.title)||RESSALVA.test(norm(n.title))))return false;
   return true};
 let rejeitadas=[];
 const $=id=>document.getElementById(id), TZ={timeZone:'America/Sao_Paulo'};
