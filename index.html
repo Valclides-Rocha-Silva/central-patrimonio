@@ -181,8 +181,11 @@ const PESSOA=/\b([Gg]oleiro|[Zz]agueiro|[Ll]ateral(-direito|-esquerdo)?|[Vv]olan
 const homonimo=titulo=>{const r=titulo.replace(PESSOA,'');return r!==titulo&&!/\bSantos\b|\bPeixe\b|Vila Belmiro|[Aa]lvinegro Praiano/.test(r)};
 // portais: a boa notícia precisa estar no título, sem problema, saída ou negociação em aberto
 const RESSALVA=/\b(dificuldades?|problemas?|perdid[oa]s?|perdas?|preocupa\w*|impasse|risco|entrave|trava\w*|frustra\w*|desist\w*|recusa\w*|adeus|despedida|saida|sai do|deixa o|deixar o|de saida|emprestimo|emprestad[oa]|negocia\w*|proposta|interesse|mira|monitora|sonda\w*|tenta|apesar|em meio|cutuc\w*|provoca\w*|detona|dispara contra|rival)\b/;
+// notícia da cidade, e não do clube
+const emSantos=t=>{const r=t.replace(/\b(em|na cidade de) Santos\b/g,'');return r!==t&&!/\bSantos\b|\bPeixe\b|Vila Belmiro/.test(r)};
 const limpo=n=>{const t=n.title+' '+(n.summary||''),of=n.source.includes('oficial');
-  if(CFG.somenteOficial&&!of)return false;
+  if(of)return true;
+  if(CFG.somenteOficial||emSantos(n.title))return false;
   if(!seguro(t)||(!of&&(sobrenome(t)||homonimo(n.title)||tendenciosa(t)||(n.source==='UOL'&&/^\p{Lu}\p{Ll}+ \p{Lu}\p{Ll}+: /u.test(n.title)))))return false;
   if(CFG.exigirPositivoNosPortais&&!of&&(!POS.test(n.title)||RESSALVA.test(norm(n.title))))return false;
   return true};
@@ -493,15 +496,15 @@ const about=n=>{
   const t=n.title.replace(/\b(dos|Silvio|Sílvio|Todos os) Santos\b|\bSantos Dumont\b|\b(porto|cidade|litoral|prefeitura) de Santos\b/gi,'');
   return /\bSantos\b|\bPeixe\b|Vila Belmiro|Alvinegro Praiano/.test(t);
 };
-const recente=n=>Date.now()-new Date(n.date)<3*864e5&&about(n);
+const recente=n=>Date.now()-new Date(n.date)<(n.source.includes('oficial')?7:3)*864e5&&about(n);
 const fresh=n=>recente(n)&&limpo(n);
-const corpo=h=>{const t=strip(String(h||'').replace(/<(script|style|figure)[\s\S]*?<\/\1>/gi,' ').replace(/<\/(p|h\d|li|div)>|<br\s*\/?>/gi,'$& '),12000).replace(/(O post|The post) .*$/,'').trim();return seguro(t)?t:''};
+const corpo=(h,livre)=>{const t=strip(String(h||'').replace(/<(script|style|figure)[\s\S]*?<\/\1>/gi,' ').replace(/<\/(p|h\d|li|div)>|<br\s*\/?>/gi,'$& '),12000).replace(/(O post|The post) .*$/,'').trim();return livre||seguro(t)?t:''};
 // divide o texto inteiro em páginas, sem perder nenhuma palavra
 function paginas(t,max=300){const out=[];let p='';for(const w of t.split(/\s+/)){if(p&&(p+' '+w).length>max){const k=Math.max(p.lastIndexOf('. '),p.lastIndexOf('! '),p.lastIndexOf('? '));if(k>max*.5){out.push(p.slice(0,k+1));p=p.slice(k+2)}else{out.push(p);p=''}}p+=(p?' ':'')+w}if(p)out.push(p);return out}
 let timersPag=[],reajustar=null;
 addEventListener('resize',()=>reajustar?.());document.fonts?.addEventListener('loadingdone',()=>reajustar?.());
 async function news(){
-  const official=source('Site oficial',async()=>(await json('https://www.santosfc.com.br/wp-json/wp/v2/posts?per_page=15&_embed=1&_='+Date.now())).map(p=>({title:strip(p.title.rendered,160),summary:strip(p.excerpt.rendered,420),body:corpo(p.content?.rendered),link:p.link,date:p.date_gmt+'Z',source:'Santos FC (oficial)',image:p._embedded?.['wp:featuredmedia']?.[0]?.source_url,cands:candidatos(p.content?.rendered,p._embedded?.['wp:featuredmedia']?.[0])})));
+  const official=source('Site oficial',async()=>(await json('https://www.santosfc.com.br/wp-json/wp/v2/posts?per_page=15&_embed=1&_='+Date.now())).map(p=>({title:strip(p.title.rendered,160),summary:strip(p.excerpt.rendered,420),body:corpo(p.content?.rendered,true),link:p.link,date:p.date_gmt+'Z',source:'Santos FC (oficial)',image:p._embedded?.['wp:featuredmedia']?.[0]?.source_url,cands:candidatos(p.content?.rendered,p._embedded?.['wp:featuredmedia']?.[0])})));
   const portals=[['ge','ge.globo.com'],['UOL','uol.com.br']].map(([name,site])=>source(name,async()=>{
     const rss=`https://news.google.com/rss/search?q=${encodeURIComponent(`intitle:Santos futebol site:${site} when:3d`)}&hl=pt-BR&gl=BR&ceid=BR:pt-419`;
     const d=await json('https://api.rss2json.com/v1/api.json?rss_url='+encodeURIComponent(rss));
@@ -513,13 +516,22 @@ async function news(){
     if(d.status!=='ok')throw Error(d.message||'feed indisponível');
     return d.items.filter(i=>!only||only.test(i.title)).map(i=>({title:strip(i.title,160),summary:strip(i.description,420),body:corpo(i.content||i.description),link:i.link,date:i.pubDate.replace(' ','T')+'Z',source:name,image:i.thumbnail||i.enclosure?.link,cands:candidatos(i.content||i.description,i.thumbnail?{source_url:i.thumbnail}:null)}));
   }));
-  const res=await Promise.all([official,...portals,...feeds]);
+  const grupos=[['Portais do Peixe e nacionais',['diariodopeixe.com.br','santistas.net','lance.com.br','espn.com.br','goal.com']],
+    ['Portais da Baixada',['atribuna.com.br','diariodolitoral.com.br','boqnews.com','jornaldaorla.com.br','g1.globo.com']],
+    ['Outros portais',['terra.com.br','cnnbrasil.com.br','band.uol.com.br','esportes.r7.com','placar.com.br','trivela.com.br']]].map(([name,sites])=>source(name,async()=>{
+    const rss=`https://news.google.com/rss/search?q=${encodeURIComponent(`intitle:Santos futebol (${sites.map(x=>'site:'+x).join(' OR ')}) when:3d`)}&hl=pt-BR&gl=BR&ceid=BR:pt-419`;
+    const d=await json('https://api.rss2json.com/v1/api.json?rss_url='+encodeURIComponent(rss));
+    if(d.status!=='ok')throw Error(d.message||'feed indisponível');
+    // o Google Notícias informa o nome do portal no fim do título
+    return d.items.map(i=>{const m=i.title.match(/^(.*) - ([^-]+)$/);return{title:strip(m?m[1]:i.title,160),summary:'',link:i.link,date:i.pubDate.replace(' ','T')+'Z',source:m?strip(m[2],40).replace(/oficial/i,'').trim():'Google Notícias'}});
+  }));
+  const res=await Promise.all([official,...portals,...feeds,...grupos]);
   if(res.every(r=>!r))return;
   const seen=new Set();
   const bruto=[...res.flatMap(r=>r||[]),...(data.noticias?.data||[])];
   rejeitadas=[...new Set(bruto.filter(n=>recente(n)&&!limpo(n)).map(n=>n.title))].slice(0,30);
   const all=bruto.filter(fresh).sort((a,b)=>new Date(b.date)-new Date(a.date));
-  save('noticias',all.map(enriquecer).sort(porImportancia).filter(n=>{const k=n.title.toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');return !seen.has(k)&&seen.add(k)}).slice(0,20));
+  save('noticias',all.map(enriquecer).sort(porImportancia).filter(n=>{const k=n.title.toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');return !seen.has(k)&&seen.add(k)}).sort((a,b)=>b.source.includes('oficial')-a.source.includes('oficial')).slice(0,30));
 }
 // Tabelas divulgadas por FPF e CBF (consulta em 26/12/2026)
 const FIXOS=[{"date": "2027-01-10T16:00:00-03:00", "rival": "Guarani", "home": true, "confirmed": true, "competition": "Campeonato Paulista", "code": "fixo", "venue": "Local a confirmar"}, {"date": "2027-01-13T19:30:00-03:00", "rival": "Palmeiras", "home": false, "confirmed": true, "competition": "Campeonato Paulista", "code": "fixo", "venue": "Local a confirmar"}, {"date": "2027-01-16T16:00:00-03:00", "rival": "Juventus", "home": true, "confirmed": true, "competition": "Campeonato Paulista", "code": "fixo", "venue": "Local a confirmar"}, {"date": "2027-01-20T19:45:00-03:00", "rival": "São Paulo", "home": true, "confirmed": true, "competition": "Campeonato Paulista", "code": "fixo", "venue": "Local a confirmar"}, {"date": "2027-01-24T20:30:00-03:00", "rival": "Corinthians", "home": false, "confirmed": true, "competition": "Campeonato Paulista", "code": "fixo", "venue": "Local a confirmar"}, {"date": "2027-01-31T20:30:00-03:00", "rival": "Red Bull Bragantino", "home": false, "confirmed": true, "competition": "Campeonato Paulista", "code": "fixo", "venue": "Local a confirmar"}, {"date": "2027-02-07T16:00:00-03:00", "rival": "Portuguesa", "home": true, "confirmed": true, "competition": "Campeonato Paulista", "code": "fixo", "venue": "Local a confirmar"}, {"date": "2027-02-14T20:30:00-03:00", "rival": "Mirassol", "home": false, "confirmed": true, "competition": "Campeonato Paulista", "code": "fixo", "venue": "Local a confirmar"}, {"date": "2027-01-27T21:00:00-03:00", "quando": "27 ou 28/01", "rival": "Athletico-PR", "home": false, "confirmed": false, "competition": "Campeonato Brasileiro", "code": "fixo", "venue": "Local a confirmar"}, {"date": "2027-02-03T21:00:00-03:00", "quando": "03 ou 04/02", "rival": "Atlético-MG", "home": true, "confirmed": false, "competition": "Campeonato Brasileiro", "code": "fixo", "venue": "Local a confirmar"}, {"date": "2027-02-10T21:00:00-03:00", "quando": "10 ou 11/02", "rival": "Novorizontino", "home": false, "confirmed": false, "competition": "Campeonato Brasileiro", "code": "fixo", "venue": "Local a confirmar"}, {"date": "2027-02-17T21:00:00-03:00", "quando": "17 ou 18/02", "rival": "Vitória", "home": true, "confirmed": false, "competition": "Campeonato Brasileiro", "code": "fixo", "venue": "Local a confirmar"}, {"date": "2027-03-10T21:00:00-03:00", "quando": "10 ou 11/03", "rival": "Fortaleza", "home": false, "confirmed": false, "competition": "Campeonato Brasileiro", "code": "fixo", "venue": "Local a confirmar"}, {"date": "2027-03-13T21:00:00-03:00", "quando": "13 a 15/03", "rival": "Palmeiras", "home": true, "confirmed": false, "competition": "Campeonato Brasileiro", "code": "fixo", "venue": "Local a confirmar"}, {"date": "2027-03-20T21:00:00-03:00", "quando": "20 ou 21/03", "rival": "Bahia", "home": false, "confirmed": false, "competition": "Campeonato Brasileiro", "code": "fixo", "venue": "Local a confirmar"}, {"date": "2027-03-31T21:00:00-03:00", "quando": "31/03 ou 01/04", "rival": "Flamengo", "home": true, "confirmed": false, "competition": "Campeonato Brasileiro", "code": "fixo", "venue": "Local a confirmar"}, {"date": "2027-04-03T21:00:00-03:00", "quando": "03 a 05/04", "rival": "São Paulo", "home": true, "confirmed": false, "competition": "Campeonato Brasileiro", "code": "fixo", "venue": "Local a confirmar"}, {"date": "2027-04-10T21:00:00-03:00", "quando": "10 a 12/04", "rival": "Grêmio", "home": false, "confirmed": false, "competition": "Campeonato Brasileiro", "code": "fixo", "venue": "Local a confirmar"}, {"date": "2027-04-17T21:00:00-03:00", "quando": "17 a 19/04", "rival": "Mirassol", "home": true, "confirmed": false, "competition": "Campeonato Brasileiro", "code": "fixo", "venue": "Local a confirmar"}, {"date": "2027-04-24T21:00:00-03:00", "quando": "24 a 26/04", "rival": "Fluminense", "home": false, "confirmed": false, "competition": "Campeonato Brasileiro", "code": "fixo", "venue": "Local a confirmar"}];
