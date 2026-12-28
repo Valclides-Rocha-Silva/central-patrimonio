@@ -496,7 +496,20 @@ const about=n=>{
   const t=n.title.replace(/\b(dos|Silvio|Sílvio|Todos os) Santos\b|\bSantos Dumont\b|\b(porto|cidade|litoral|prefeitura) de Santos\b/gi,'');
   return /\bSantos\b|\bPeixe\b|Vila Belmiro|Alvinegro Praiano/.test(t);
 };
-const recente=n=>Date.now()-new Date(n.date)<(n.source.includes('oficial')?7:3)*864e5&&about(n);
+// site oficial: único filtro é a atualidade. Aviso de algo que já aconteceu sai no dia seguinte.
+const MESES=['janeiro','fevereiro','marco','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
+const diaSP=t=>Math.floor((t-3*36e5)/864e5);
+function vencido(n,agora=Date.now()){
+  const t=(n.title+' '+(n.summary||'')+' '+(n.body||'').slice(0,300)).normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
+  if(!/\b(sera|serao|acontece|acontecera|ocorre|ocorrera|realizara|vai|comeca|abre|estara|convoca\w*)\b/.test(t))return false;
+  const pub=new Date(new Date(n.date)-3*36e5),ano=pub.getUTCFullYear(),mes=pub.getUTCMonth(),dia=pub.getUTCDate(),datas=[];
+  const junta=(d,m)=>{let a=ano,mm=m??mes;if(m==null&&d<dia-7)mm++;if(m!=null&&m<mes-6)a++;if(d>=1&&d<=31&&mm>=0&&mm<=12)datas.push(Math.floor(Date.UTC(a,mm,d)/864e5))};
+  for(const x of t.matchAll(/(?:\bdia |\()(\d{1,2})(?:\/(\d{1,2}))?(?=\)|\b)/g))junta(+x[1],x[2]?x[2]-1:null);
+  for(const x of t.matchAll(/\b(\d{1,2})\/(\d{1,2})\b/g))junta(+x[1],x[2]-1);
+  for(const x of t.matchAll(new RegExp(`\\b(\\d{1,2}) de (${MESES.join('|')})\\b(?! de (?!${ano})\\d{4})`,'g')))junta(+x[1],MESES.indexOf(x[2]));
+  if(/\bhoje\b/.test(t))junta(dia);if(/\bamanha\b/.test(t))junta(dia+1,mes);
+  return datas.length>0&&Math.max(...datas)<diaSP(agora)}
+const recente=n=>Date.now()-new Date(n.date)<3*864e5&&about(n)&&!(n.source.includes('oficial')&&vencido(n));
 const fresh=n=>recente(n)&&limpo(n);
 const corpo=(h,livre)=>{const t=strip(String(h||'').replace(/<(script|style|figure)[\s\S]*?<\/\1>/gi,' ').replace(/<\/(p|h\d|li|div)>|<br\s*\/?>/gi,'$& '),12000).replace(/(O post|The post) .*$/,'').trim();return livre||seguro(t)?t:''};
 // divide o texto inteiro em páginas, sem perder nenhuma palavra
