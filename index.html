@@ -200,7 +200,7 @@ let data={},i=0;
 const esp=ms=>new Promise(r=>setTimeout(r,ms));
 const frase=(s,max=320)=>{s=(s||'').trim();if(s.length<=max&&!/…$/.test(s))return s;let t=s.replace(/…$/,'');if(t.length>max)t=t.slice(0,max);const k=Math.max(t.lastIndexOf('. '),t.lastIndexOf('! '),t.lastIndexOf('? '),/[.!?]$/.test(t)?t.length-1:-1);return k>60?t.slice(0,k+1):s};
 function barra(seg){const b=$('bar');b.style.animation='none';void b.offsetWidth;b.style.animation=seg?`prog ${seg}s linear`:'none';if(!seg)b.style.width=0}
-function vazio(){$('title').textContent='Nenhuma notícia dos últimos 3 dias disponível';for(const k of ['summary','meta'])$(k).textContent='';$('link').removeAttribute('href');mostrarFoto(null)}
+function vazio(){$('title').textContent='Nenhuma notícia publicada hoje ou nos últimos 3 dias';for(const k of ['summary','meta'])$(k).textContent='';$('link').removeAttribute('href');mostrarFoto(null)}
 const VISTAS=new Set();let ultimaNoticia='',duracao=15;
 async function exibirNoticia(){
   timersPag.forEach(clearTimeout);timersPag=[];
@@ -496,7 +496,23 @@ const about=n=>{
   const t=n.title.replace(/\b(dos|Silvio|Sílvio|Todos os) Santos\b|\bSantos Dumont\b|\b(porto|cidade|litoral|prefeitura) de Santos\b/gi,'');
   return /\bSantos\b|\bPeixe\b|Vila Belmiro|Alvinegro Praiano/.test(t);
 };
-const recente=n=>Date.now()-new Date(n.date)<(n.source.includes('oficial')?7:3)*864e5&&about(n);
+// site oficial: único filtro é a atualidade. Aviso de algo que já aconteceu sai no dia seguinte.
+const MESES=['janeiro','fevereiro','marco','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
+const diaSP=t=>Math.floor((t-3*36e5)/864e5);
+function vencido(n,agora=Date.now()){
+  const t=(n.title+' '+(n.summary||'')+' '+(n.body||'').slice(0,300)).normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
+  if(!/\b(sera|serao|acontece|acontecera|ocorre|ocorrera|realizara|vai|comeca|abre|estara|convoca\w*)\b/.test(t))return false;
+  const pub=new Date(new Date(n.date)-3*36e5),ano=pub.getUTCFullYear(),mes=pub.getUTCMonth(),dia=pub.getUTCDate(),datas=[];
+  const junta=(d,m)=>{let a=ano,mm=m??mes;if(m==null&&d<dia-7)mm++;if(m!=null&&m<mes-6)a++;if(d>=1&&d<=31&&mm>=0&&mm<=12)datas.push(Math.floor(Date.UTC(a,mm,d)/864e5))};
+  for(const x of t.matchAll(/(?:\bdia |\()(\d{1,2})(?:\/(\d{1,2}))?(?=\)|\b)/g))junta(+x[1],x[2]?x[2]-1:null);
+  for(const x of t.matchAll(/\b(\d{1,2})\/(\d{1,2})\b/g))junta(+x[1],x[2]-1);
+  for(const x of t.matchAll(new RegExp(`\\b(\\d{1,2}) de (${MESES.join('|')})\\b(?! de (?!${ano})\\d{4})`,'g')))junta(+x[1],MESES.indexOf(x[2]));
+  if(/\bhoje\b/.test(t))junta(dia);if(/\bamanha\b/.test(t))junta(dia+1,mes);
+  return datas.length>0&&Math.max(...datas)<diaSP(agora)}
+// data de publicação (horário de Brasília): 3 = hoje e os 3 dias anteriores
+const DIAS_ATRAS=3;
+const atual=(n,agora=Date.now())=>diaSP(+new Date(n.date))>=diaSP(agora)-DIAS_ATRAS;
+const recente=n=>atual(n)&&about(n)&&!(n.source.includes('oficial')&&vencido(n));
 const fresh=n=>recente(n)&&limpo(n);
 const corpo=(h,livre)=>{const t=strip(String(h||'').replace(/<(script|style|figure)[\s\S]*?<\/\1>/gi,' ').replace(/<\/(p|h\d|li|div)>|<br\s*\/?>/gi,'$& '),12000).replace(/(O post|The post) .*$/,'').trim();return livre||seguro(t)?t:''};
 // divide o texto inteiro em páginas, sem perder nenhuma palavra
@@ -506,7 +522,7 @@ addEventListener('resize',()=>reajustar?.());document.fonts?.addEventListener('l
 async function news(){
   const official=source('Site oficial',async()=>(await json('https://www.santosfc.com.br/wp-json/wp/v2/posts?per_page=15&_embed=1&_='+Date.now())).map(p=>({title:strip(p.title.rendered,160),summary:strip(p.excerpt.rendered,420),body:corpo(p.content?.rendered,true),link:p.link,date:p.date_gmt+'Z',source:'Santos FC (oficial)',image:p._embedded?.['wp:featuredmedia']?.[0]?.source_url,cands:candidatos(p.content?.rendered,p._embedded?.['wp:featuredmedia']?.[0])})));
   const portals=[['ge','ge.globo.com'],['UOL','uol.com.br']].map(([name,site])=>source(name,async()=>{
-    const rss=`https://news.google.com/rss/search?q=${encodeURIComponent(`intitle:Santos futebol site:${site} when:3d`)}&hl=pt-BR&gl=BR&ceid=BR:pt-419`;
+    const rss=`https://news.google.com/rss/search?q=${encodeURIComponent(`intitle:Santos futebol site:${site} when:4d`)}&hl=pt-BR&gl=BR&ceid=BR:pt-419`;
     const d=await json('https://api.rss2json.com/v1/api.json?rss_url='+encodeURIComponent(rss));
     if(d.status!=='ok')throw Error(d.message||'feed indisponível');
     return d.items.map(i=>({title:strip(i.title.replace(/ - [^-]+$/,''),160),summary:'',link:i.link,date:i.pubDate.replace(' ','T')+'Z',source:name}));
@@ -519,7 +535,7 @@ async function news(){
   const grupos=[['Portais do Peixe e nacionais',['diariodopeixe.com.br','santistas.net','lance.com.br','espn.com.br','goal.com']],
     ['Portais da Baixada',['atribuna.com.br','diariodolitoral.com.br','boqnews.com','jornaldaorla.com.br','g1.globo.com']],
     ['Outros portais',['terra.com.br','cnnbrasil.com.br','band.uol.com.br','esportes.r7.com','placar.com.br','trivela.com.br']]].map(([name,sites])=>source(name,async()=>{
-    const rss=`https://news.google.com/rss/search?q=${encodeURIComponent(`intitle:Santos futebol (${sites.map(x=>'site:'+x).join(' OR ')}) when:3d`)}&hl=pt-BR&gl=BR&ceid=BR:pt-419`;
+    const rss=`https://news.google.com/rss/search?q=${encodeURIComponent(`intitle:Santos futebol (${sites.map(x=>'site:'+x).join(' OR ')}) when:4d`)}&hl=pt-BR&gl=BR&ceid=BR:pt-419`;
     const d=await json('https://api.rss2json.com/v1/api.json?rss_url='+encodeURIComponent(rss));
     if(d.status!=='ok')throw Error(d.message||'feed indisponível');
     // o Google Notícias informa o nome do portal no fim do título
