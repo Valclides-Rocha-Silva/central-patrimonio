@@ -158,7 +158,7 @@ img.weather-icon{width:2.7rem;height:2.7rem;margin:-.3rem 0}
 .game>div:last-child{min-width:0;flex:1}.estadio,.trilho .comp,.trilho .game b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
 .janela.duas .trilho .game{height:50cqh}
 #news.semtexto{grid-template-rows:minmax(0,1fr) auto!important}
-@media (min-width:900px){#link{display:none}}
+#summary.ind{font-size:1.1rem!important;color:#666}
 @media (max-width:899px){main{grid-template-columns:minmax(0,1fr)}.estadio,.trilho .comp,.trilho .game b{white-space:normal}#news #title{font-size:1.5rem!important}.janela{container-type:normal;flex:none}.trilho .game,.janela.duas .trilho .game{height:auto;padding:.45rem 0}.trilho .game:nth-child(n+5){display:none}}
 </style>
 <header><div class="marca"><img id="escudo-topo" alt="Escudo do Santos FC"><div><div class="eyebrow">Santos Futebol Clube</div><h1>Central de Informações</h1></div></div><div class="rel"><div id="clock" class="n"></div><div id="date"></div></div></header>
@@ -200,6 +200,7 @@ function categoria(t){const x=norm(t),f=/sereias|feminin|meninas/.test(x),base=/
   if(/\b(conselho|president\w*|orcamento|divida|obras?|reforma|memorial|estatuto|eleic\w*)\b/.test(x))return 'Instituição';
   if(/\b(torcida|torcedor\w*|socios?|ingressos?)\b/.test(x))return 'Torcida';return 'Profissional'}
 function classifica(n){const t=n.title+' '+(n.summary||''),x=norm(t),cat=categoria(t),r=(estado,regra,motivo)=>({estado,regra,motivo,categoria:cat});
+  if(isNaN(new Date(n.date)))return r('REVISÃO','data','sem data de publicação válida');
   if(n.source.includes('oficial'))return r('APROVADA','fonte oficial','publicação do clube');
   if(!about(n))return r('REJEITADA','relação','sem relação identificada com o clube');
   if(emSantos(n.title))return r('REJEITADA','cidade','assunto da cidade de Santos');
@@ -208,7 +209,7 @@ function classifica(n){const t=n.title+' '+(n.summary||''),x=norm(t),cat=categor
   if(POLICIAL.test(x))return r('ANALISAR','caso policial','exige verificação');
   if(ELEICAO.test(x))return r('ANALISAR','eleição','disputa eleitoral do clube');
   if(BOATO.test(x)||tendenciosa(t))return r('ANALISAR','apuração','especulação ou pergunta, sem confirmação');
-  if(NEG.test(x)){if(cat.startsWith('Base'))return r('ANALISAR','base','tema sensível envolvendo a base');
+  if(NEG.test(x)){if(cat.startsWith('Base')&&/\b(lesao|lesion\w*|expuls\w*|punid\w*|suspens\w*|briga\w*|denuncia\w*)\b/.test(x))return r('ANALISAR','base','tema sensível envolvendo a base');
     if(!CONFIAVEL.test(norm(n.source)))return r('ANALISAR','confiabilidade','tema sensível em fonte não reconhecida')}
   return r('APROVADA','contexto','relevante')}
 const limpo=n=>classifica(n).estado==='APROVADA';
@@ -228,6 +229,12 @@ const frase=(s,max=320)=>{s=(s||'').trim();if(s.length<=max&&!/…$/.test(s))ret
 function barra(seg){const b=$('bar');b.style.animation='none';void b.offsetWidth;b.style.animation=seg?`prog ${seg}s linear`:'none';if(!seg)b.style.width=0}
 function vazio(){$('news').classList.add('semtexto');$('title').textContent='Nenhuma notícia publicada hoje ou nas últimas 72 horas';for(const k of ['summary','meta'])$(k).textContent='';$('link').removeAttribute('href');mostrarFoto(null)}
 const VISTAS=new Set();let ultimaNoticia='',duracao=15;
+// resumo: só frases do próprio texto, sem repetir a manchete (30 a 45 palavras)
+function resumo(n){const conta=t=>t.split(/\s+/).filter(Boolean).length;
+  const base=(conta(n.body||'')>conta(n.summary||'')?n.body:n.summary||'').replace(/\[?(…|\.\.\.)\]?\s*$/,'…').trim();
+  const frases=(base.match(/[^.!?…]+(?:[.!?…]+(?=\s|$)|$|[.!?](?=\S))+/g)||[]).map(f=>f.trim()).filter(f=>f&&!parecidas(f,n.title));
+  let out='';for(const f of frases){const t=(out+' '+f).trim();if(conta(t)>45){if(conta(out)<20)out=t.split(/\s+/).slice(0,45).join(' ').replace(/[,;:]$/,'')+'…';break}out=t;if(conta(out)>=30)break}
+  return conta(out)>=10?out:''}
 async function exibirNoticia(){
   timersPag.forEach(clearTimeout);timersPag=[];
   // todas as fontes entram, uma de cada por vez
@@ -241,16 +248,15 @@ async function exibirNoticia(){
   const f=await Promise.race([prepararFoto(n),esp(25000).then(()=>null)]);
   const prox=list.find(x=>!VISTAS.has(chave(x)))||list[0];prepararFoto(prox).catch(()=>{});
   $('img').style.opacity=0;$('txt').style.opacity=0;await esp(500);
-  const texto=(n.body||'').length>(n.summary||'').length?n.body:frase(n.summary),todasPags=paginas(texto||''),pags=todasPags.slice(0,VID.maxPartes),longa=pags.length>1;
-  if(todasPags.length>pags.length)pags[pags.length-1]=pags[pags.length-1].replace(/[\s.…,;:]+$/,'')+'…';
-  $('news').classList.toggle('longa',longa);$('news').classList.toggle('semtexto',!pags[0]);$('title').textContent=n.title;$('summary').textContent=pags[0]||'';
+  const r=resumo(n),pags=[r||'Resumo indisponível.'],longa=false;
+  $('summary').className=r?'':'ind';$('news').classList.remove('longa','semtexto');$('title').textContent=n.title;$('summary').textContent=pags[0]||'';
   const fonte=`Fonte: ${n.source}, ${hm(n.date)}.`,marca=i=>$('meta').textContent=longa?`${fonte} Parte ${i+1} de ${pags.length}.`:fonte;
   marca(0);$('link').href=/^https?:/.test(n.link)?n.link:'#';
-  mostrarFoto(f);atualizaRodape();registra('Notícia',n.title,n.source);
+  mostrarFoto(f&&{...f,quem:f.nivel==='elenco'?`Imagem ilustrativa: ${f.quem} · ESPN`:(f.quem?f.quem+' · ':'')+'Imagem: '+n.source});atualizaRodape();registra('Notícia',n.title,n.source);
   const caber=()=>{const h=$('title'),p=$('summary'),box=$('corpo');
     const set=k=>{p.style.fontSize=k+'rem';h.style.fontSize=Math.max(2.1,k*1.3)+'rem'};
     const cabe=()=>p.offsetHeight<=box.clientHeight-parseFloat(getComputedStyle(box).paddingTop)-6&&$('txt').scrollHeight<=$('txt').clientHeight+1;
-    let k=1.9;set(k);while(k>.9&&!cabe()){k-=.05;set(k)}};
+    let k=1.45;set(k);while(k>.9&&!cabe()){k-=.05;set(k)}};
   reajustar=caber;caber();$('img').style.opacity=1;$('txt').style.opacity=1;
   // cada página fica na tela conforme a quantidade de palavras
   const tempo=x=>Math.max(VID.tempoNoticia,Math.ceil(x.split(/\s+/).length/2.5)+3);
@@ -454,19 +460,7 @@ function prepararFoto(n){const k=n.link||n.title;
 let ULT=null;
 function aplicar(){const box=$('img');if(!ULT||box.classList.contains('escudo'))return;const R=box.clientWidth/box.clientHeight,r=ULT.naturalWidth/ULT.naturalHeight;box.className=Math.abs(Math.log(r/R))<.14?'':'vidro'}
 addEventListener('resize',aplicar);
-// Reserva para notícia sem foto: álbum oficial Santos x Botafogo, Vila Belmiro, 02/12/2026
-// https://www.flickr.com/photos/santosfc/albums/72177720337148600 (troque os códigos para usar outras fotos)
-const VILA=[];let vi=0;
-'55686224602_b26f259eba 55687391539_b1bf2b245c 55687625490_ce86c0fd49 55686224782_aa809c7343 55687391509_4eb051c845 55686224542_10e6b62bbc 55687216651_593dfef823 55687625405_c07b829f56'.split(' ').forEach(async id=>{const url=`https://live.staticflickr.com/65535/${id}_b.jpg`,im=await um(url);if(im&&im.naturalWidth>im.naturalHeight)VILA.push({url,im,quem:'Foto de arquivo: Santos FC / Flickr'})});
-let ARQ=[];
-async function arquivo(){try{const l=await buscar('https://www.santosfc.com.br/wp-json/wp/v2/posts?per_page=40&_embed=wp:featuredmedia&_fields=_links,_embedded');
-  const urls=[...new Set(l.map(p=>p._embedded?.['wp:featuredmedia']?.[0]?.source_url).filter(Boolean))].sort(()=>Math.random()-.5).slice(0,20),novas=[];
-  for(const url of urls){const im=await um(url);if(im&&im.naturalWidth>=800&&im.naturalWidth>im.naturalHeight)novas.push({url,im,quem:'Foto de arquivo: Santos FC'})}
-  if(novas.length)ARQ=novas}catch{}}
-arquivo();setInterval(arquivo,216e5);
 function mostrarFoto(f){const box=$('img');
-  const reserva=ARQ.length?ARQ:VILA;
-  if(!f&&reserva.length)f=reserva[vi++%reserva.length];
   if(!f){ULT=null;box.className='escudo';box.style.backgroundImage=`url("${CREST}")`;$('quem').style.display='none';return}
   const u=f.url.replace(/"/g,'%22');
   box.className='';box.style.backgroundImage='none';$('foto').src=f.url;$('fundo').style.backgroundImage=`url("${u}")`;
@@ -525,7 +519,7 @@ const json=async u=>{
   const k='rss:'+u,c=RSS.get(k)||le(k);
   if(c&&Date.now()-c.at<36e5)return c.d;
   try{const d=await naFila(u);if(d.status==='ok'){const n={at:Date.now(),d};RSS.set(k,n);grava(k,n)}return d}
-  catch(e){if(c&&Date.now()-c.at<72*36e5)return c.d;throw e}};
+  catch(e){throw e}};
 let filaRSS=Promise.resolve();
 const naFila=u=>{const r=filaRSS.then(async()=>{if(Date.now()<pausaRSS)throw Error('pausa');
   try{return await buscar(u)}catch(e){if(e.message==='HTTP 429'){pausaRSS=Date.now()+30*6e4;grava('pausaRSS',pausaRSS)}throw e}});
@@ -587,9 +581,10 @@ async function news(){
   if(res.every(r=>!r))return;
   const vistas=[];
   const bruto=[...res.flatMap(r=>r||[]),...(data.noticias?.data||[])];
-  rejeitadas=[...new Map(bruto.filter(n=>atual(n)&&!limpo(n)).map(n=>{const c=classifica(n);return[n.title,`${c.estado} · ${n.title} · ${n.source}, ${hm(n.date)} · ${c.categoria} · ${c.regra}: ${c.motivo}`]})).values()].slice(0,60);grava('rejeitadas',rejeitadas);
+  rejeitadas=[...new Map(bruto.filter(n=>(atual(n)||isNaN(new Date(n.date)))&&!limpo(n)).map(n=>{const c=classifica(n);return[n.title,`${c.estado} · ${n.title} · ${n.source}, ${hm(n.date)} · ${c.categoria} · ${c.regra}: ${c.motivo}`]})).values()].slice(0,60);grava('rejeitadas',rejeitadas);
   const all=bruto.filter(fresh).sort((a,b)=>new Date(b.date)-new Date(a.date));
-  save('noticias',all.map(enriquecer).sort(porImportancia).filter(n=>!vistas.some(v=>parecidas(v,n.title))&&vistas.push(n.title)).sort((a,b)=>b.source.includes('oficial')-a.source.includes('oficial')).slice(0,30));
+  save('noticias',all.map(enriquecer).sort(porImportancia).filter(n=>{const v=vistas.find(v=>parecidas(v,n.title));if(!v)return vistas.push(n.title);if(v!==n.title)rejeitadas.push(`REJEITADA · ${n.title} · ${n.source}, ${hm(n.date)} · duplicada de: ${v}`);return false}).sort((a,b)=>b.source.includes('oficial')-a.source.includes('oficial')).slice(0,30));
+  grava('rejeitadas',rejeitadas);
 }
 // Tabelas divulgadas por FPF e CBF (consulta em 26/12/2026)
 const FIXOS=[{"date": "2027-01-10T16:00:00-03:00", "rival": "Guarani", "home": true, "confirmed": true, "competition": "Campeonato Paulista", "code": "fixo", "venue": "Local a confirmar"}, {"date": "2027-01-13T19:30:00-03:00", "rival": "Palmeiras", "home": false, "confirmed": true, "competition": "Campeonato Paulista", "code": "fixo", "venue": "Local a confirmar"}, {"date": "2027-01-16T16:00:00-03:00", "rival": "Juventus", "home": true, "confirmed": true, "competition": "Campeonato Paulista", "code": "fixo", "venue": "Local a confirmar"}, {"date": "2027-01-20T19:45:00-03:00", "rival": "São Paulo", "home": true, "confirmed": true, "competition": "Campeonato Paulista", "code": "fixo", "venue": "Local a confirmar"}, {"date": "2027-01-24T20:30:00-03:00", "rival": "Corinthians", "home": false, "confirmed": true, "competition": "Campeonato Paulista", "code": "fixo", "venue": "Local a confirmar"}, {"date": "2027-01-31T20:30:00-03:00", "rival": "Red Bull Bragantino", "home": false, "confirmed": true, "competition": "Campeonato Paulista", "code": "fixo", "venue": "Local a confirmar"}, {"date": "2027-02-07T16:00:00-03:00", "rival": "Portuguesa", "home": true, "confirmed": true, "competition": "Campeonato Paulista", "code": "fixo", "venue": "Local a confirmar"}, {"date": "2027-02-14T20:30:00-03:00", "rival": "Mirassol", "home": false, "confirmed": true, "competition": "Campeonato Paulista", "code": "fixo", "venue": "Local a confirmar"}, {"date": "2027-01-27T21:00:00-03:00", "quando": "27 ou 28/01", "rival": "Athletico-PR", "home": false, "confirmed": false, "competition": "Campeonato Brasileiro", "code": "fixo", "venue": "Local a confirmar"}, {"date": "2027-02-03T21:00:00-03:00", "quando": "03 ou 04/02", "rival": "Atlético-MG", "home": true, "confirmed": false, "competition": "Campeonato Brasileiro", "code": "fixo", "venue": "Local a confirmar"}, {"date": "2027-02-10T21:00:00-03:00", "quando": "10 ou 11/02", "rival": "Novorizontino", "home": false, "confirmed": false, "competition": "Campeonato Brasileiro", "code": "fixo", "venue": "Local a confirmar"}, {"date": "2027-02-17T21:00:00-03:00", "quando": "17 ou 18/02", "rival": "Vitória", "home": true, "confirmed": false, "competition": "Campeonato Brasileiro", "code": "fixo", "venue": "Local a confirmar"}, {"date": "2027-03-10T21:00:00-03:00", "quando": "10 ou 11/03", "rival": "Fortaleza", "home": false, "confirmed": false, "competition": "Campeonato Brasileiro", "code": "fixo", "venue": "Local a confirmar"}, {"date": "2027-03-13T21:00:00-03:00", "quando": "13 a 15/03", "rival": "Palmeiras", "home": true, "confirmed": false, "competition": "Campeonato Brasileiro", "code": "fixo", "venue": "Local a confirmar"}, {"date": "2027-03-20T21:00:00-03:00", "quando": "20 ou 21/03", "rival": "Bahia", "home": false, "confirmed": false, "competition": "Campeonato Brasileiro", "code": "fixo", "venue": "Local a confirmar"}, {"date": "2027-03-31T21:00:00-03:00", "quando": "31/03 ou 01/04", "rival": "Flamengo", "home": true, "confirmed": false, "competition": "Campeonato Brasileiro", "code": "fixo", "venue": "Local a confirmar"}, {"date": "2027-04-03T21:00:00-03:00", "quando": "03 a 05/04", "rival": "São Paulo", "home": true, "confirmed": false, "competition": "Campeonato Brasileiro", "code": "fixo", "venue": "Local a confirmar"}, {"date": "2027-04-10T21:00:00-03:00", "quando": "10 a 12/04", "rival": "Grêmio", "home": false, "confirmed": false, "competition": "Campeonato Brasileiro", "code": "fixo", "venue": "Local a confirmar"}, {"date": "2027-04-17T21:00:00-03:00", "quando": "17 a 19/04", "rival": "Mirassol", "home": true, "confirmed": false, "competition": "Campeonato Brasileiro", "code": "fixo", "venue": "Local a confirmar"}, {"date": "2027-04-24T21:00:00-03:00", "quando": "24 a 26/04", "rival": "Fluminense", "home": false, "confirmed": false, "competition": "Campeonato Brasileiro", "code": "fixo", "venue": "Local a confirmar"}];
