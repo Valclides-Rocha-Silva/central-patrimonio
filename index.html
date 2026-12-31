@@ -677,7 +677,11 @@ async function videos(){
     if(!/santos/i.test([d.feed?.title,d.feed?.author,d.items[0].author].join(' ')))throw Error('canal não confere com o Santos FC');return d};
   const res=await Promise.all(VID.canais.flatMap(c=>['s'].map(tipo=>source(`YouTube ${c.nome} ${tipo==='l'?'vídeos':'shorts'}`,async()=>{
     const id=c.id.slice(2);let d;
-    if(tipo==='s')d=await ler('playlist_id=UUSH'+id);
+    if(tipo==='s'){
+      // lista gerada todo dia pelo GitHub; se faltar ou estiver velha, usa o rss2json
+      const j=await fetch('videos.json?t='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.json():null).catch(()=>null);
+      if(j?.canal===c.id&&j.videos?.length&&Date.now()-new Date(j.at)<72*36e5)return j.videos.filter(v=>/^[\w-]{11}$/.test(v.id)).map(v=>({id:v.id,title:strip(v.title,120),date:v.date,canal:c.nome,tipo}));
+      d=await ler('playlist_id=UUSH'+id)}
     else try{d=await ler('playlist_id=UULF'+id)}catch{d=await ler('channel_id='+c.id)}
     return d.items.map(i=>({id:((i.guid||'').replace(/^yt:video:/,''))||((i.link||'').split('v=')[1]||'').slice(0,11),title:strip(i.title,120),date:i.pubDate.replace(' ','T')+'Z',canal:c.nome,tipo})).filter(v=>/^[\w-]{11}$/.test(v.id))}))));
   if(res.every(r=>!r))return;
