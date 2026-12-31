@@ -1,0 +1,41 @@
+name: Atualizar shorts
+on:
+  schedule:
+    - cron: '17 */6 * * *'   # a cada 6 horas
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+jobs:
+  shorts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Buscar shorts da Santos TV
+        run: |
+          python3 - <<'PY'
+          import json, datetime, urllib.request, xml.etree.ElementTree as ET
+          canal = 'UC0uRT_armQXqds_rjTjqJ0g'
+          url = 'https://www.youtube.com/feeds/videos.xml?playlist_id=UUSH' + canal[2:]
+          xml = urllib.request.urlopen(url, timeout=30).read()
+          ns = {'a': 'http://www.w3.org/2005/Atom', 'y': 'http://www.youtube.com/xml/schemas/2015'}
+          videos = [{'id': e.findtext('y:videoId', namespaces=ns),
+                     'title': e.findtext('a:title', namespaces=ns),
+                     'date': e.findtext('a:published', namespaces=ns)}
+                    for e in ET.fromstring(xml).findall('a:entry', ns)]
+          assert videos, 'lista vazia: mantém o arquivo anterior'
+          hoje = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT00:00:00Z')
+          json.dump({'canal': canal, 'at': hoje, 'videos': videos},
+                    open('videos.json', 'w'), ensure_ascii=False, indent=1)
+          PY
+      - name: Publicar se mudou
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git add videos.json
+          git diff --cached --quiet && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Atualiza shorts'
+          git push
+          gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds" || true
